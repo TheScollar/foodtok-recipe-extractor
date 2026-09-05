@@ -1,0 +1,115 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from app import jobs as jobs_module
+from app.config import Settings
+from app.downloader import DownloadError
+from app.jobs import JobAlreadyExists, JobRequest, check_new_job, job_exists, process_job, write_pending_job
+
+
+def _settings(tmp_path: Path) -> Settings:
+    return Settings(
+        whisper_model="small",
+        whisper_device="cpu",
+        whisper_compute_type="int8",
+        pending_dir=tmp_path / "pending",
+        done_dir=tmp_path / "done",
+        obsidian_vault_path=tmp_path / "vault",
+        tmp_dir=tmp_path / "tmp",
+    )
+
+
+def test_job_exists_false_when_no_files(tmp_path):
+    assert job_exists("12345", _settings(tmp_path)) is False
+
+
+def test_job_exists_true_for_pending(tmp_path):
+    settings = _settings(tmp_path)
+    settings.pending_dir.mkdir(parents=True)
+    (settings.pending_dir / "12345.json").write_text("{}")
+    assert job_exists("12345", settings) is True
+
+
+def test_job_exists_true_for_done(tmp_path):
+    settings = _settings(tmp_path)
+    settings.done_dir.mkdir(parents=True)
+    (settings.done_dir / "12345.json").write_text("{}")
+    assert job_exists("12345", settings) is True
+
+
+def test_write_pending_job_creates_expected_payload(tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(
+        url="https://www.tiktok.com/@chef/video/12345",
+        description="raw caption #food",
+        creator="@chef",
+    )
+
+    path = write_pending_job("12345", request, "transcribed text", settings)
+
+    assert path == settings.pending_dir / "12345.json"
+    payload = json.loads(path.read_text())
+    assert payload["video_id"] == "12345"
+    assert payload["source_url"] == request.url
+    assert payload["creator"] == "@chef"
+    assert payload["description"] == "raw caption #food"
+    assert payload["transcript"] == "transcribed text"
+    assert "created_at" in payload
+
+
+def test_check_new_job_returns_video_id(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "12345")
+
+    assert check_new_job("https://www.tiktok.com/@chef/video/12345", settings) == "12345"
+
+
+def test_check_new_job_raises_when_already_queued(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    settings.pending_dir.mkdir(parents=True)
+    (settings.pending_dir / "12345.json").write_text("{}")
+    monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "12345")
+
+    with pytest.raises(JobAlreadyExists):
+        check_new_job("https://www.tiktok.com/@chef/video/12345", settings)
+
+
+def test_process_job_downloads_transcribes_writes_and_cleans_up(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(
+        url="https://www.tiktok.com/@chef/video/12345",
+        description="raw caption",
+        creator="@chef",
+    )
+
+    video_path = settings.tmp_dir / "12345" / "12345.mp4"
+    video_path.parent.mkdir(parents=True)
+    video_path.write_bytes(b"video")
+    audio_path = video_path.with_suffix(".wav")
+    audio_path.write_bytes(b"audio")
+
+    monkeypatch.setattr(jobs_module, "download_video", lambda url, video_id, tmp_dir: video_path)
+    monkeypatch.setattr(jobs_module, "extract_audio", lambda path: audio_path)
+    monkeypatch.setattr(jobs_module, "transcribe", lambda path, model, device, compute: "the transcript")
+
+    result_path = process_job("12345", request, settings)
+
+    payload = json.loads(result_path.read_text())
+    assert payload["transcript"] == "the transcript"
+    assert not video_path.exists()
+    assert not audio_path.exists()
+
+
+def test_process_job_propagates_download_error(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/12345", description="d", creator="@chef")
+
+    def _raise(url, video_id, tmp_dir):
+        raise DownloadError("boom")
+
+    monkeypatch.setattr(jobs_module, "download_video", _raise)
+
+    with pytest.raises(DownloadError):
+        process_job("12345", request, settings)

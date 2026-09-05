@@ -113,3 +113,33 @@ def test_process_job_propagates_download_error(monkeypatch, tmp_path):
 
     with pytest.raises(DownloadError):
         process_job("12345", request, settings)
+
+
+def test_process_job_keeps_files_when_write_pending_job_fails(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(
+        url="https://www.tiktok.com/@chef/video/12345",
+        description="raw caption",
+        creator="@chef",
+    )
+
+    video_path = settings.tmp_dir / "12345" / "12345.mp4"
+    video_path.parent.mkdir(parents=True)
+    video_path.write_bytes(b"video")
+    audio_path = video_path.with_suffix(".wav")
+    audio_path.write_bytes(b"audio")
+
+    monkeypatch.setattr(jobs_module, "download_video", lambda url, video_id, tmp_dir: video_path)
+    monkeypatch.setattr(jobs_module, "extract_audio", lambda path: audio_path)
+    monkeypatch.setattr(jobs_module, "transcribe", lambda path, model, device, compute: "the transcript")
+
+    def _raise(video_id, request, transcript, settings):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(jobs_module, "write_pending_job", _raise)
+
+    with pytest.raises(OSError):
+        process_job("12345", request, settings)
+
+    assert video_path.exists()
+    assert audio_path.exists()

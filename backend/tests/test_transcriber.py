@@ -107,3 +107,46 @@ def test_transcribe_reuses_cached_model(monkeypatch, tmp_path):
     transcribe(audio_path, "small", "cpu", "int8")
 
     assert len(instances) == 1
+
+
+def test_extract_audio_raises_when_ffmpeg_missing(monkeypatch, tmp_path):
+    video_path = tmp_path / "12345.mp4"
+    video_path.write_bytes(b"fake video")
+
+    def _raise_not_found(cmd, capture_output, text):
+        raise FileNotFoundError("ffmpeg not found")
+
+    monkeypatch.setattr(transcriber.subprocess, "run", _raise_not_found)
+
+    with pytest.raises(TranscriptionError):
+        extract_audio(video_path)
+
+
+def test_transcribe_raises_when_model_fails_to_load(monkeypatch, tmp_path):
+    transcriber._model_cache.clear()
+    audio_path = tmp_path / "12345.wav"
+    audio_path.write_bytes(b"fake wav")
+
+    class _BrokenModel:
+        def __init__(self, model_size, device, compute_type):
+            raise RuntimeError("model files missing")
+
+    monkeypatch.setattr(transcriber, "WhisperModel", _BrokenModel)
+
+    with pytest.raises(TranscriptionError):
+        transcribe(audio_path, "small", "cpu", "int8")
+
+
+def test_transcribe_raises_when_transcription_fails(monkeypatch, tmp_path):
+    transcriber._model_cache.clear()
+    audio_path = tmp_path / "12345.wav"
+    audio_path.write_bytes(b"fake wav")
+
+    class _FailingModel(_FakeWhisperModel):
+        def transcribe(self, audio_path):
+            raise RuntimeError("corrupt audio")
+
+    monkeypatch.setattr(transcriber, "WhisperModel", _FailingModel)
+
+    with pytest.raises(TranscriptionError):
+        transcribe(audio_path, "small", "cpu", "int8")

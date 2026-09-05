@@ -15,11 +15,10 @@ _RETRYABLE_ERROR_SNIPPETS = (
     "universal data for rehydration",
     "unexpected response from webpage",
 )
-_TIKTOK_HOSTS = ("tiktok.com", "www.tiktok.com")
 
 
 def _is_tiktok(url: str) -> bool:
-    return urlparse(url).netloc in _TIKTOK_HOSTS
+    return urlparse(url).netloc.lower().endswith("tiktok.com")
 
 
 def _is_retryable(error: Exception) -> bool:

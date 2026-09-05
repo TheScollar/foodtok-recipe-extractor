@@ -96,3 +96,56 @@ def test_download_video_gives_up_on_non_retryable_error(monkeypatch, tmp_path):
 
     with pytest.raises(DownloadError):
         download_video("https://www.tiktok.com/@chef/video/12345", "12345", tmp_path)
+
+
+def test_download_video_retries_tiktok_exhausts_attempts_then_raises(monkeypatch, tmp_path):
+    attempts = []
+
+    class _AlwaysFlakyYDL(_FakeYDL):
+        def download(self, urls):
+            attempts.append(1)
+            raise RuntimeError("unexpected response from webpage")
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _AlwaysFlakyYDL)
+    monkeypatch.setattr(downloader.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(DownloadError):
+        download_video("https://www.tiktok.com/@chef/video/12345", "12345", tmp_path)
+
+    assert len(attempts) == 3
+
+
+def test_download_video_raises_when_file_missing_after_reported_success(monkeypatch, tmp_path):
+    attempts = []
+
+    class _SilentlyFailingYDL(_FakeYDL):
+        def download(self, urls):
+            attempts.append(1)
+            # yt-dlp reports success (no exception) but never writes the file
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _SilentlyFailingYDL)
+    monkeypatch.setattr(downloader.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(DownloadError):
+        download_video("https://www.tiktok.com/@chef/video/12345", "12345", tmp_path)
+
+    assert len(attempts) == 1
+
+
+def test_download_video_retries_short_link_tiktok_host(monkeypatch, tmp_path):
+    attempts = []
+
+    class _FlakyYDL(_FakeYDL):
+        def download(self, urls):
+            attempts.append(1)
+            if len(attempts) < 2:
+                raise RuntimeError("unexpected response from webpage")
+            Path(self.opts["outtmpl"]).write_bytes(b"video after retry")
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _FlakyYDL)
+    monkeypatch.setattr(downloader.time, "sleep", lambda seconds: None)
+
+    result = download_video("https://vm.tiktok.com/ZMabcdef/", "12345", tmp_path)
+
+    assert len(attempts) == 2
+    assert result.read_bytes() == b"video after retry"

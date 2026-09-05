@@ -5,6 +5,9 @@
   "description": "Queue the TikTok video you're watching for local recipe extraction into Obsidian.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["http://localhost:5000/*"],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
   "action": { "default_title": "Extract Recipe" }
 }

@@ -26,7 +26,14 @@ async function setBadge(text, color) {
 }
 
 chrome.action.onClicked.addListener(async (tab) => {
-  if (!tab.url || !tab.url.includes("tiktok.com/") || !tab.url.includes("/video/")) {
+  let isTikTokVideo = false;
+  try {
+    const hostname = new URL(tab.url).hostname.toLowerCase();
+    isTikTokVideo = (hostname === "tiktok.com" || hostname.endsWith(".tiktok.com")) && tab.url.includes("/video/");
+  } catch {
+    isTikTokVideo = false;
+  }
+  if (!tab.url || !isTikTokVideo) {
     await setBadge("✗", "#cc0000");
     return;
   }
@@ -45,6 +52,10 @@ chrome.action.onClicked.addListener(async (tab) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(result),
     });
+    if (response.status === 409) {
+      await setBadge("=", "#888888");
+      return;
+    }
     if (!response.ok) {
       throw new Error(`backend responded ${response.status}`);
     }

@@ -9,6 +9,13 @@ from app.downloader import DownloadError
 from app.jobs import JobAlreadyExists, JobRequest, check_new_job, job_exists, process_job, write_pending_job
 
 
+@pytest.fixture(autouse=True)
+def _clear_in_flight():
+    jobs_module._in_flight.clear()
+    yield
+    jobs_module._in_flight.clear()
+
+
 def _settings(tmp_path: Path) -> Settings:
     return Settings(
         whisper_model="small",
@@ -143,3 +150,47 @@ def test_process_job_keeps_files_when_write_pending_job_fails(monkeypatch, tmp_p
 
     assert video_path.exists()
     assert audio_path.exists()
+
+
+def test_check_new_job_raises_when_in_flight(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "55555")
+    jobs_module._in_flight.add("55555")
+
+    with pytest.raises(JobAlreadyExists):
+        check_new_job("https://www.tiktok.com/@chef/video/55555", settings)
+
+
+def test_process_job_clears_in_flight_after_success(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/77777", description="d", creator="@chef")
+    video_path = settings.tmp_dir / "77777" / "77777.mp4"
+    video_path.parent.mkdir(parents=True)
+    video_path.write_bytes(b"video")
+    audio_path = video_path.with_suffix(".wav")
+    audio_path.write_bytes(b"audio")
+
+    monkeypatch.setattr(jobs_module, "download_video", lambda url, video_id, tmp_dir: video_path)
+    monkeypatch.setattr(jobs_module, "extract_audio", lambda path: audio_path)
+    monkeypatch.setattr(jobs_module, "transcribe", lambda path, model, device, compute: "transcript")
+
+    jobs_module._in_flight.add("77777")
+    process_job("77777", request, settings)
+
+    assert "77777" not in jobs_module._in_flight
+
+
+def test_process_job_clears_in_flight_after_failure(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/88888", description="d", creator="@chef")
+
+    def _raise(url, video_id, tmp_dir):
+        raise DownloadError("boom")
+
+    monkeypatch.setattr(jobs_module, "download_video", _raise)
+
+    jobs_module._in_flight.add("88888")
+    with pytest.raises(DownloadError):
+        process_job("88888", request, settings)
+
+    assert "88888" not in jobs_module._in_flight

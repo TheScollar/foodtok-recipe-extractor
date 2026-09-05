@@ -149,3 +149,28 @@ def test_download_video_retries_short_link_tiktok_host(monkeypatch, tmp_path):
 
     assert len(attempts) == 2
     assert result.read_bytes() == b"video after retry"
+
+
+def test_is_tiktok_rejects_lookalike_host():
+    assert downloader._is_tiktok("https://faketiktok.com/x/video/1") is False
+
+
+def test_is_tiktok_accepts_subdomain():
+    assert downloader._is_tiktok("https://vm.tiktok.com/x") is True
+
+
+def test_fetch_video_id_retries_tiktok_then_succeeds(monkeypatch):
+    attempts = []
+
+    class _FlakyInfoYDL(_FakeYDL):
+        def extract_info(self, url, download=False):
+            attempts.append(1)
+            if len(attempts) < 2:
+                raise RuntimeError("unexpected response from webpage")
+            return {"id": "12345"}
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _FlakyInfoYDL)
+    monkeypatch.setattr(downloader.time, "sleep", lambda seconds: None)
+
+    assert fetch_video_id("https://www.tiktok.com/@chef/video/12345") == "12345"
+    assert len(attempts) == 2

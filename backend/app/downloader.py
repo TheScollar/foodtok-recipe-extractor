@@ -18,7 +18,8 @@ _RETRYABLE_ERROR_SNIPPETS = (
 
 
 def _is_tiktok(url: str) -> bool:
-    return urlparse(url).netloc.lower().endswith("tiktok.com")
+    netloc = urlparse(url).netloc.lower()
+    return netloc == "tiktok.com" or netloc.endswith(".tiktok.com")
 
 
 def _is_retryable(error: Exception) -> bool:
@@ -26,13 +27,29 @@ def _is_retryable(error: Exception) -> bool:
     return any(snippet in message for snippet in _RETRYABLE_ERROR_SNIPPETS)
 
 
+def _run_with_tiktok_retry(url, opts, action):
+    """Run action(ydl) with the given yt-dlp opts, retrying on known TikTok
+    transient errors up to 3 times for TikTok URLs (1 attempt otherwise)."""
+    attempts = 3 if _is_tiktok(url) else 1
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                return action(ydl)
+        except DownloadError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            if attempt < attempts and _is_retryable(exc):
+                time.sleep(2)
+                continue
+            break
+    raise DownloadError(f"yt-dlp failed for {url}: {last_error}") from last_error
+
+
 def fetch_video_id(url: str) -> str:
     opts = {"quiet": True, "no_warnings": True, "skip_download": True}
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except Exception as exc:
-        raise DownloadError(f"could not fetch metadata for {url}: {exc}") from exc
+    info = _run_with_tiktok_retry(url, opts, lambda ydl: ydl.extract_info(url, download=False))
     video_id = info.get("id") if info else None
     if not video_id:
         raise DownloadError(f"no video id found for {url}")
@@ -53,21 +70,11 @@ def download_video(url: str, video_id: str, tmp_dir: Path) -> Path:
         "merge_output_format": "mp4",
         "outtmpl": str(dest_path),
     }
-    attempts = 3 if _is_tiktok(url) else 1
-    last_error: Exception | None = None
-    for attempt in range(1, attempts + 1):
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-            if not dest_path.exists():
-                raise DownloadError(f"yt-dlp reported success but {dest_path} is missing")
-            return dest_path
-        except DownloadError:
-            raise
-        except Exception as exc:
-            last_error = exc
-            if attempt < attempts and _is_retryable(exc):
-                time.sleep(2)
-                continue
-            break
-    raise DownloadError(f"failed to download {url}: {last_error}") from last_error
+
+    def _do_download(ydl):
+        ydl.download([url])
+        if not dest_path.exists():
+            raise DownloadError(f"yt-dlp reported success but {dest_path} is missing")
+
+    _run_with_tiktok_retry(url, opts, _do_download)
+    return dest_path

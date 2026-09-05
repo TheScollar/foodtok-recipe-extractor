@@ -9,6 +9,8 @@ from .config import Settings
 from .downloader import download_video, fetch_video_id
 from .transcriber import extract_audio, transcribe
 
+_in_flight: set[str] = set()
+
 
 class JobAlreadyExists(Exception):
     def __init__(self, video_id: str):
@@ -46,18 +48,22 @@ def write_pending_job(video_id: str, request: JobRequest, transcript: str, setti
 
 def check_new_job(url: str, settings: Settings) -> str:
     video_id = fetch_video_id(url)
-    if job_exists(video_id, settings):
+    if job_exists(video_id, settings) or video_id in _in_flight:
         raise JobAlreadyExists(video_id)
+    _in_flight.add(video_id)
     return video_id
 
 
 def process_job(video_id: str, request: JobRequest, settings: Settings) -> Path:
-    video_path = download_video(request.url, video_id, settings.tmp_dir)
-    audio_path = extract_audio(video_path)
-    transcript = transcribe(
-        audio_path, settings.whisper_model, settings.whisper_device, settings.whisper_compute_type
-    )
-    job_path = write_pending_job(video_id, request, transcript, settings)
-    video_path.unlink(missing_ok=True)
-    audio_path.unlink(missing_ok=True)
-    return job_path
+    try:
+        video_path = download_video(request.url, video_id, settings.tmp_dir)
+        audio_path = extract_audio(video_path)
+        transcript = transcribe(
+            audio_path, settings.whisper_model, settings.whisper_device, settings.whisper_compute_type
+        )
+        job_path = write_pending_job(video_id, request, transcript, settings)
+        video_path.unlink(missing_ok=True)
+        audio_path.unlink(missing_ok=True)
+        return job_path
+    finally:
+        _in_flight.discard(video_id)

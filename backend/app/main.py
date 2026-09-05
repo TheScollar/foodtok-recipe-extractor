@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .config import load_settings
 from .downloader import DownloadError
@@ -20,6 +21,14 @@ class JobPayload(BaseModel):
     url: str = Field(min_length=1)
     description: str = Field(min_length=1)
     creator: str = Field(min_length=1)
+
+    @field_validator("url")
+    @classmethod
+    def validate_tiktok_url(cls, value: str) -> str:
+        netloc = urlparse(value).netloc.lower()
+        if not (netloc == "tiktok.com" or netloc.endswith(".tiktok.com")):
+            raise ValueError("url must be a TikTok URL")
+        return value
 
 
 @app.post("/jobs", status_code=202)

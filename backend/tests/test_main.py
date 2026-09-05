@@ -80,3 +80,22 @@ def test_create_job_logs_background_failure_without_failing_request(monkeypatch,
 
     assert response.status_code == 202
     assert "job 12345 failed" in caplog.text
+
+
+def test_create_job_rejects_non_tiktok_url():
+    response = _client().post(
+        "/jobs",
+        json={"url": "https://example.com/video/1", "description": "d", "creator": "@chef"},
+    )
+    assert response.status_code == 422
+
+
+def test_create_job_accepts_tiktok_subdomain_url(monkeypatch):
+    monkeypatch.setattr(main_module, "check_new_job", lambda url, settings: "12345")
+    monkeypatch.setattr(main_module, "process_job", lambda video_id, request, settings: None)
+
+    response = _client().post(
+        "/jobs",
+        json={"url": "https://vm.tiktok.com/ZMabcdef/", "description": "d", "creator": "@chef"},
+    )
+    assert response.status_code == 202

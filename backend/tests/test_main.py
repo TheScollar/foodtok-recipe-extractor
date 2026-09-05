@@ -1,0 +1,82 @@
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.downloader import DownloadError
+from app.jobs import JobAlreadyExists
+
+
+def _client():
+    return TestClient(main_module.app)
+
+
+def test_create_job_returns_202_and_schedules_processing(monkeypatch):
+    monkeypatch.setattr(main_module, "check_new_job", lambda url, settings: "12345")
+    calls = []
+    monkeypatch.setattr(
+        main_module,
+        "process_job",
+        lambda video_id, request, settings: calls.append((video_id, request.url)),
+    )
+
+    response = _client().post(
+        "/jobs",
+        json={"url": "https://www.tiktok.com/@chef/video/12345", "description": "d", "creator": "@chef"},
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"status": "queued", "video_id": "12345"}
+    assert calls == [("12345", "https://www.tiktok.com/@chef/video/12345")]
+
+
+def test_create_job_returns_409_when_already_queued(monkeypatch):
+    def _raise(url, settings):
+        raise JobAlreadyExists("12345")
+
+    monkeypatch.setattr(main_module, "check_new_job", _raise)
+
+    response = _client().post(
+        "/jobs",
+        json={"url": "https://www.tiktok.com/@chef/video/12345", "description": "d", "creator": "@chef"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_create_job_returns_422_on_download_error(monkeypatch):
+    def _raise(url, settings):
+        raise DownloadError("could not fetch metadata")
+
+    monkeypatch.setattr(main_module, "check_new_job", _raise)
+
+    response = _client().post(
+        "/jobs",
+        json={"url": "https://www.tiktok.com/@chef/video/12345", "description": "d", "creator": "@chef"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_job_rejects_empty_fields():
+    response = _client().post(
+        "/jobs",
+        json={"url": "", "description": "d", "creator": "@chef"},
+    )
+    assert response.status_code == 422
+
+
+def test_create_job_logs_background_failure_without_failing_request(monkeypatch, caplog):
+    monkeypatch.setattr(main_module, "check_new_job", lambda url, settings: "12345")
+
+    def _raise(video_id, request, settings):
+        raise DownloadError("download failed mid-pipeline")
+
+    monkeypatch.setattr(main_module, "process_job", _raise)
+
+    with caplog.at_level("ERROR"):
+        response = _client().post(
+            "/jobs",
+            json={"url": "https://www.tiktok.com/@chef/video/12345", "description": "d", "creator": "@chef"},
+        )
+
+    assert response.status_code == 202
+    assert "job 12345 failed" in caplog.text

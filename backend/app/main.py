@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import logging
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from .config import load_settings
+from .downloader import DownloadError
+from .jobs import JobAlreadyExists, JobRequest, check_new_job, process_job
+from .transcriber import TranscriptionError
+
+logger = logging.getLogger("tiktok_recipe_backend")
+
+app = FastAPI()
+settings = load_settings()
+
+
+class JobPayload(BaseModel):
+    url: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    creator: str = Field(min_length=1)
+
+
+@app.post("/jobs", status_code=202)
+def create_job(payload: JobPayload, background_tasks: BackgroundTasks):
+    request = JobRequest(url=payload.url, description=payload.description, creator=payload.creator)
+    try:
+        video_id = check_new_job(request.url, settings)
+    except JobAlreadyExists as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except DownloadError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    def run_job() -> None:
+        try:
+            process_job(video_id, request, settings)
+        except (DownloadError, TranscriptionError) as exc:
+            logger.error("job %s failed: %s", video_id, exc)
+
+    background_tasks.add_task(run_job)
+    return {"status": "queued", "video_id": video_id}

@@ -36,12 +36,22 @@ Claude Code skill).
 
 ## Run
 
+On Windows, double-click `start-server.bat` (or run it from a terminal) to
+activate the venv and start the server in one step; `stop-server.bat` stops
+whatever is listening on port 5000, even if you've lost track of which
+window it's running in.
+
+Manually:
 ```bash
 uvicorn app.main:app --host 127.0.0.1 --port 5000
 ```
 
 Always bind `127.0.0.1`, not `0.0.0.0` — there's no authentication, by
 design, on the assumption that only this machine can reach it.
+
+The server is not a persistent service — it only runs as long as the
+terminal/window is open. Closing it (or Ctrl+C) stops it; the extension
+will show "Failed to queue" until it's started again.
 
 **First transcription will be slow**: `faster-whisper` downloads the
 `small` model (~460MB) from Hugging Face the first time it runs, with no

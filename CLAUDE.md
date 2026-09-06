@@ -1,0 +1,78 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A local pipeline that turns a TikTok recipe video into an original, structured recipe: a browser extension queues the video, a local backend downloads/transcribes it, and a manually-run Claude Code skill synthesizes the final recipe as markdown. No cloud LLM API, no database — recipe synthesis runs on the user's own Claude subscription via the skill, not a metered API call.
+
+Design spec: `docs/superpowers/specs/2026-09-05-tiktok-recipe-extractor-design.md`
+Implementation plan (historical record of how it was built): `docs/superpowers/plans/2026-09-05-tiktok-recipe-extractor.md`
+
+## Commands
+
+All backend commands run from `backend/`, inside its venv.
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/Scripts/activate   # Windows Git Bash
+pip install -r requirements.txt
+```
+
+**If ffmpeg was just installed, open a fresh terminal first** — an already-open shell won't see the updated PATH until restarted, even though the install succeeded. This is a real, previously-hit failure mode, not a hypothetical.
+
+Run the backend:
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 5000
+```
+Always `127.0.0.1`, never `0.0.0.0` — there's no auth, by design, on the assumption only this machine can reach it.
+
+Run all tests:
+```bash
+pytest
+```
+
+Run a single test:
+```bash
+pytest tests/test_jobs.py::test_check_new_job_raises_when_already_queued -v
+```
+
+Tests never touch the network, real TikTok, ffmpeg, or a real Whisper model — `yt_dlp.YoutubeDL`, `subprocess.run`, and `WhisperModel` are all monkeypatched. Live pipeline verification is manual:
+```bash
+curl -X POST http://127.0.0.1:5000/jobs -H "Content-Type: application/json" \
+  -d '{"url": "https://www.tiktok.com/@<creator>/video/<id>", "description": "...", "creator": "@<creator>"}'
+```
+or by loading `extension/` unpacked in Chrome (`chrome://extensions` → Developer mode → Load unpacked) and clicking it on a real TikTok video page.
+
+Validate extension files without a browser:
+```bash
+node --check extension/background.js
+node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json', 'utf8'))"
+```
+
+## Architecture
+
+Four backend modules form a strict one-directional dependency chain, each a black box to the one above it — this is what keeps `jobs.py`'s tests fast (they mock `downloader`/`transcriber` entirely rather than re-testing their internals):
+
+```
+config.py  →  downloader.py, transcriber.py  →  jobs.py  →  main.py
+```
+
+- **`config.py`**: `Settings` (frozen dataclass) + `load_settings()`. Reads env vars via `python-dotenv` (`.env` in `backend/`, auto-loaded — see `.env.example`).
+- **`downloader.py`**: `fetch_video_id(url)` and `download_video(url, video_id, tmp_dir)`, both routed through a shared `_run_with_tiktok_retry` helper (up to 3 attempts with 2s delay for TikTok URLs on known transient bot-detection error text; 1 attempt otherwise). Raises `DownloadError`.
+- **`transcriber.py`**: `extract_audio(video_path)` (ffmpeg → mono WAV @ 16kHz, cached) and `transcribe(...)` (`faster-whisper`, model instances cached by `(model_size, device, compute_type)`). Raises `TranscriptionError`; both ffmpeg and Whisper failures are wrapped into it (not left as raw `OSError`/library exceptions) so `main.py`'s error handling actually catches them.
+- **`jobs.py`**: orchestrates the above into `process_job`. `check_new_job` validates a new submission isn't a duplicate two ways — existing `pending/<id>.json` or `done/<id>.json` file, **and** a module-level `_in_flight` set (a real race exists: `pending/<id>.json` isn't written until download+transcribe fully finish, which can take minutes, so file checks alone don't catch a second click mid-processing). Raises `JobAlreadyExists`.
+- **`main.py`**: the only HTTP surface, `POST /jobs`. Validates payload (non-empty fields, TikTok hostname via a pydantic field validator) synchronously, then backgrounds `process_job` and returns `202` immediately. `DownloadError`→`422`, `JobAlreadyExists`→`409`; background-task failures are logged, not returned (the response already went out).
+
+State is files only — `pending/`, `done/`, `tmp/<video_id>/` — no database, no job queue. Cleanup (deleting video/audio) happens only after full pipeline success; a failure at any stage leaves files on disk for inspection.
+
+**`extension/`** (Manifest V3, vanilla JS, no build step): scrapes the video URL and description from the DOM, but derives the **creator handle from the URL path** (`/@<handle>/video/<id>`), not the DOM — a live test found TikTok's markup for creator unreliable on single-video pages, breaking every real click until fixed. Posts to `http://localhost:5000/jobs`; badge feedback only (✓/✗/= for success/failure/already-queued), no persistent UI state. Chrome-functional; the manifest loads in Firefox but the extension doesn't work there yet (Firefox's `chrome.*` isn't promise-based, `host_permissions` aren't auto-granted) — deliberately deferred.
+
+**`.claude/skills/synthesize-recipes/SKILL.md`**: not code — plain-language instructions the acting model follows manually (`/synthesize-recipes` or asked to run it). Scans `pending/*.json`, cleans hashtags/filler/CTAs out of the description and transcript before synthesizing, writes an original (never verbatim) recipe to `<vault>/recipes/<slug>.md`, moves the job to `done/`. This is the actual "AI" step in the whole system — everything upstream is plain download/transcribe plumbing.
+
+## Known operational requirements (found via live testing, not obvious from the code alone)
+
+- **`yt-dlp` alone is blocked by TikTok's bot detection** on real videos ("Unexpected response from webpage request"). `requirements.txt` pins `yt-dlp[curl-cffi]` for browser impersonation — this is required, not optional, confirmed against live TikTok.
+- **`yt-dlp` needs periodic bumping.** It's in an arms race with TikTok; if downloads that used to work start failing with a bot-detection-shaped error, `pip install -U yt-dlp` before assuming a code regression.
+- First transcription downloads the `small` Whisper model (~460MB) from Hugging Face with no progress output for that part; transcription itself does show progress (`log_progress=True`).

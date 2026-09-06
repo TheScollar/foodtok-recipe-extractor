@@ -1,7 +1,7 @@
 ---
 title: TikTok Recipe Extractor — Design
 date: 2026-09-05
-status: approved
+status: approved, validated against live TikTok on 2026-09-06 (see "Live Validation" below)
 ---
 
 ## Overview
@@ -31,14 +31,20 @@ A low-friction pipeline for turning a TikTok recipe video into a structured, ori
 TikTok video page
       │ (click extension button)
       ▼
-Browser Extension (Chrome/Firefox, Manifest V3, vanilla JS)
-  - Scrapes: video URL, full description text, creator handle
+Browser Extension (Manifest V3, vanilla JS; Chrome-functional, Firefox loads but not yet functional — see Open Items)
+  - Scrapes: video URL, full description text; creator handle parsed from
+    the URL path (`/@<handle>/`), not the DOM — TikTok's markup for this
+    turned out to be unreliable and broke on the first live test
   - POST → local backend
       │
       ▼
-Backend (Python + FastAPI, localhost:5000)
-  1. Receive URL + description + creator → validate, derive video_id
-  2. Download video via yt-dlp (TikTok bot-detection retry logic)
+Backend (Python + FastAPI, 127.0.0.1:5000 — never 0.0.0.0, no auth by design)
+  1. Receive URL + description + creator → validate (non-empty fields,
+     TikTok hostname), derive video_id
+  2. Download video via yt-dlp + curl-cffi impersonation (required —
+     plain yt-dlp is blocked by TikTok's bot detection on real videos;
+     TikTok bot-detection retry logic covers both the metadata fetch and
+     the download itself)
   3. Extract audio via ffmpeg → mono WAV @ 16kHz
   4. Transcribe via faster-whisper
   5. Delete video + audio files (no longer needed after successful transcription)
@@ -59,21 +65,22 @@ Obsidian auto-detects new recipe file in /recipes/
 
 ### Browser Extension
 
-- Manifest V3, vanilla JavaScript, targets Chrome and Firefox
-- Content script active on `tiktok.com` video pages
+- Manifest V3, vanilla JavaScript. Chrome-functional today. The manifest also loads in Firefox (declares both `service_worker` and `scripts` under `background`), but the extension doesn't actually work there yet — Firefox's `chrome.*` alias isn't promise-based like Chrome's, so `await chrome.scripting.executeScript(...)` breaks, and Firefox MV3 doesn't auto-grant `host_permissions`. Deferred; see Open Items.
+- Content script active on `tiktok.com` video pages (hostname-checked, not a URL substring match)
 - On click of the extension's action button:
   - Reads the video URL from the current page
-  - Scrapes the description/caption text and creator handle from the DOM (TikTok exposes no usable public API for this without authentication)
+  - Scrapes the description/caption text from the DOM (TikTok exposes no usable public API for this without authentication)
+  - Derives the creator handle from the URL path (`/@<handle>/video/<id>`) rather than the DOM — a live test found the original `data-e2e`-based selector for creator returned empty on TikTok's current single-video-page markup, causing every real click to fail with a 422. The URL is structurally guaranteed to carry the handle and doesn't depend on markup that changes.
   - `POST http://localhost:5000/jobs` with `{ url, description, creator }`
-- Feedback: a toast/badge showing "Queued for processing" on success, or an error toast (e.g. "Backend not running") on failure. No retry logic in the extension, no persistent history — the backend's `pending/`/`done/` folders are the source of truth for what's been processed.
+- Feedback: a badge showing ✓ (green) on success, ✗ (red) on failure (backend unreachable, non-TikTok page, validation error), or a neutral `=` (grey) on a 409 (already queued/processed) — distinguished from a real failure since it isn't one. No retry logic in the extension, no persistent history — the backend's `pending/`/`done/` folders are the source of truth for what's been processed.
 
 ### Backend (FastAPI)
 
 - Single endpoint: `POST /jobs`
-  - Validates the payload (valid TikTok URL, non-empty fields)
+  - Validates the payload: non-empty fields, and `url`'s hostname is `tiktok.com` or a subdomain of it (a pydantic field validator; anything else is rejected with `422` before any network call)
   - Derives `video_id` from the URL (TikTok's own numeric video ID)
-  - If `pending/<video_id>.json` or `done/<video_id>.json` already exists, short-circuits and returns "already processed/queued" instead of re-downloading
-  - Otherwise kicks off processing as a background task and immediately returns `202 Accepted` with `{ video_id }`
+  - If `pending/<video_id>.json` or `done/<video_id>.json` already exists, **or** the video_id is already reserved in an in-memory in-flight set, short-circuits and returns `409` instead of re-downloading. The in-flight set closes a real race: `pending/<id>.json` isn't written until the full download+transcribe pipeline finishes (which can take minutes), so file-existence checks alone don't catch a second click on the same video while the first is still processing.
+  - Otherwise reserves the video_id, kicks off processing as a background task, and immediately returns `202 Accepted` with `{ video_id }`. The reservation is released (success or failure) when the background task finishes.
 - Processing pipeline, adapted from best practices observed in [pick-a-recipe](https://github.com/pickeld/pick-a-recipe):
   - **Download (yt-dlp):** two-phase fetch — `skip_download: True` first to pull metadata and fail fast, then the real download with format selector `"best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best"` and `merge_output_format: "mp4"`. TikTok-specific retry: up to 3 attempts with 2s delay when the error text matches known transient bot-detection failures (e.g. "universal data for rehydration", "unexpected response from webpage"). Downloads cached at `<tmp>/<video_id>/<video_id>.mp4`; an existing file is reused rather than re-downloaded.
   - **Audio extraction (ffmpeg):** convert to mono WAV @ 16kHz (Whisper's native input format); cached similarly to avoid redundant extraction on retry.
@@ -121,7 +128,7 @@ Idempotent: files already in `done/` are never reprocessed. If the skill is inte
 | yt-dlp: TikTok transient bot-detection error | Retry up to 3× with 2s delay. |
 | yt-dlp: other failure (private/deleted/geo-blocked video) | Fail the job immediately, log a translated error message server-side. No `pending/` file written. |
 | Transcription failure | Log the error; video/audio left on disk for inspection instead of being deleted. No `pending/` file written. |
-| Duplicate submission (job already `pending/` or `done/`) | Backend short-circuits, returns "already processed/queued", no re-download. |
+| Duplicate submission (job already `pending/`/`done/`, or currently in-flight) | Backend short-circuits, returns `409`; extension shows a neutral badge, not the failure badge. |
 | Synthesis skill hits a bad job (malformed/empty content) | Skip that job, leave it in `pending/`, print a warning, continue with the rest of the batch rather than aborting. |
 
 ## Testing Strategy
@@ -130,9 +137,19 @@ Idempotent: files already in `done/` are never reprocessed. If the skill is inte
 - **Extension:** manual testing only for v1; the surface (one button, one POST) is small enough that automated browser-extension testing isn't worth the setup cost yet.
 - **Synthesis skill:** not unit-testable in the traditional sense (prompt-driven). Validated by running it against a handful of real `pending/` fixtures and reviewing the resulting markdown by hand.
 
+## Live Validation
+
+Run against real TikTok videos on 2026-09-06, end to end (extension click → backend pipeline → `synthesize-recipes` skill → recipe markdown), across three different creators/videos. Real bugs found and fixed as a direct result (see git history / final-review-fixes for the pre-existing set; the two below were found *after* that round, during actual use):
+
+- **`yt-dlp` alone is blocked by TikTok's bot detection** ("Unexpected response from webpage request") on essentially every real video tried. Fixed by installing `yt-dlp[curl-cffi]` (browser impersonation) — now in `requirements.txt`. This is not an edge case; it reproduced on the very first live attempt.
+- **Creator DOM scraping was broken on TikTok's current single-video-page markup** — `description` scraped fine, `creator` came back empty on every real page tested, which silently made every real click fail (`422`, non-empty-field validation). Fixed by deriving the handle from the URL path instead (see Browser Extension component above). This is the kind of break the code comment at the time predicted ("if scraping starts returning empty description/creator...") but DOM-scraping fragility hit the *specific* field faster than expected — worth remembering that URL-derivable data should generally be preferred over DOM scraping when both are possible.
+- ffmpeg being freshly installed but not yet on the current terminal's PATH (a Windows environment quirk, not a code issue) produced a confusing failure the first time; documented in `backend/README.md`.
+
 ## Open Items / Future Work
 
+- **Firefox support**: manifest loads there, but the extension isn't functional yet (Firefox's `chrome.*` API isn't promise-based, `host_permissions` aren't auto-granted). Needs a `browser.*`/`chrome.*` compatibility shim and a runtime permission request, verified with an actual Firefox load. Deliberately deferred past v1.
 - On-screen text/frame extraction (deferred; add if transcript + description prove insufficient for videos that show ingredients as text overlays only)
 - Extension status/history UI (deferred; filesystem folders are the source of truth for v1)
+- No target language specified for the synthesis skill — it currently follows the source video's language (confirmed fine for now; revisit if that's ever not the desired behavior)
 - iOS app (long-term, separate design)
 - Web/mobile interface for browsing and searching recipes, tagging, nutrition enrichment (from the original intent doc's nice-to-haves; unchanged, still future)

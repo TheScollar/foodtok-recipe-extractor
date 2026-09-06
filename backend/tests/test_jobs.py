@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -212,3 +214,99 @@ def test_process_job_clears_in_flight_after_failure(monkeypatch, tmp_path):
         process_job("88888", request, settings)
 
     assert "88888" not in jobs_module._in_flight
+
+
+def test_process_job_updates_status_stages_in_order(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/12345", description="d", creator="@chef")
+    video_path = settings.tmp_dir / "12345" / "12345.mp4"
+    video_path.parent.mkdir(parents=True)
+    video_path.write_bytes(b"video")
+    audio_path = video_path.with_suffix(".wav")
+    audio_path.write_bytes(b"audio")
+
+    monkeypatch.setattr(jobs_module, "download_video", lambda url, video_id, tmp_dir: video_path)
+    monkeypatch.setattr(jobs_module, "extract_audio", lambda path: audio_path)
+    monkeypatch.setattr(jobs_module, "transcribe", lambda path, model, device, compute: "transcript")
+
+    stages = []
+
+    def _fake_update(video_id, settings, **fields):
+        if "stage" in fields:
+            stages.append(fields["stage"])
+        return fields
+
+    monkeypatch.setattr(jobs_module.status, "update", _fake_update)
+
+    process_job("12345", request, settings)
+
+    assert stages == ["downloading", "queued", "transcribing", "done"]
+
+
+def test_process_job_marks_status_failed_on_download_error(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/12345", description="d", creator="@chef")
+
+    def _raise(url, video_id, tmp_dir):
+        raise DownloadError("boom")
+
+    monkeypatch.setattr(jobs_module, "download_video", _raise)
+
+    calls = []
+
+    def _fake_update(video_id, settings, **fields):
+        calls.append(fields)
+        return fields
+
+    monkeypatch.setattr(jobs_module.status, "update", _fake_update)
+
+    with pytest.raises(DownloadError):
+        process_job("12345", request, settings)
+
+    assert calls[-1] == {"stage": "failed", "error": "boom"}
+
+
+def test_transcription_semaphore_serializes_concurrent_jobs(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+
+    def _fake_download(url, video_id, tmp_dir):
+        path = tmp_dir / video_id / f"{video_id}.mp4"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"video")
+        return path
+
+    def _fake_extract_audio(video_path):
+        audio_path = video_path.with_suffix(".wav")
+        audio_path.write_bytes(b"audio")
+        return audio_path
+
+    active = {"count": 0, "overlap": False}
+    active_lock = threading.Lock()
+
+    def _fake_transcribe(path, model, device, compute):
+        with active_lock:
+            active["count"] += 1
+            if active["count"] > 1:
+                active["overlap"] = True
+        time.sleep(0.05)
+        with active_lock:
+            active["count"] -= 1
+        return "transcript"
+
+    monkeypatch.setattr(jobs_module, "download_video", _fake_download)
+    monkeypatch.setattr(jobs_module, "extract_audio", _fake_extract_audio)
+    monkeypatch.setattr(jobs_module, "transcribe", _fake_transcribe)
+
+    def _run(video_id):
+        request = JobRequest(
+            url=f"https://www.tiktok.com/@chef/video/{video_id}", description="d", creator="@chef"
+        )
+        process_job(video_id, request, settings)
+
+    threads = [threading.Thread(target=_run, args=(vid,)) for vid in ("111", "222")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+
+    assert active["overlap"] is False

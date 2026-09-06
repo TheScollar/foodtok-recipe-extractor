@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import status
 from .config import Settings
-from .downloader import download_video, fetch_video_id
-from .transcriber import extract_audio, transcribe
+from .downloader import DownloadError, download_video, fetch_video_id
+from .transcriber import TranscriptionError, extract_audio, transcribe
 
 _in_flight: set[str] = set()
+_transcription_semaphore = threading.Semaphore(1)
 
 
 class JobAlreadyExists(Exception):
@@ -66,14 +68,26 @@ def check_new_job(request: JobRequest, settings: Settings) -> str:
 
 def process_job(video_id: str, request: JobRequest, settings: Settings) -> Path:
     try:
-        video_path = download_video(request.url, video_id, settings.tmp_dir)
-        audio_path = extract_audio(video_path)
-        transcript = transcribe(
-            audio_path, settings.whisper_model, settings.whisper_device, settings.whisper_compute_type
-        )
-        job_path = write_pending_job(video_id, request, transcript, settings)
-        video_path.unlink(missing_ok=True)
-        audio_path.unlink(missing_ok=True)
-        return job_path
+        try:
+            status.update(
+                video_id, settings, stage="downloading",
+                creator=request.creator, description=request.description,
+            )
+            video_path = download_video(request.url, video_id, settings.tmp_dir)
+            status.update(video_id, settings, stage="queued")
+            audio_path = extract_audio(video_path)
+            with _transcription_semaphore:
+                status.update(video_id, settings, stage="transcribing")
+                transcript = transcribe(
+                    audio_path, settings.whisper_model, settings.whisper_device, settings.whisper_compute_type
+                )
+            job_path = write_pending_job(video_id, request, transcript, settings)
+            status.update(video_id, settings, stage="done")
+            video_path.unlink(missing_ok=True)
+            audio_path.unlink(missing_ok=True)
+            return job_path
+        except (DownloadError, TranscriptionError) as exc:
+            status.update(video_id, settings, stage="failed", error=str(exc))
+            raise
     finally:
         _in_flight.discard(video_id)

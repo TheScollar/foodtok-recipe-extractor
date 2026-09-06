@@ -47,7 +47,7 @@ or by loading `extension/` unpacked in Chrome (`chrome://extensions` → Develop
 
 Validate extension files without a browser:
 ```bash
-node --check extension/background.js
+node --check extension/popup.js
 node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json', 'utf8'))"
 ```
 
@@ -67,9 +67,17 @@ config.py  →  downloader.py, transcriber.py  →  jobs.py  →  main.py
 
 State is files only — `pending/`, `done/`, `tmp/<video_id>/` — no database, no job queue. Cleanup (deleting video/audio) happens only after full pipeline success; a failure at any stage leaves files on disk for inspection.
 
-**`extension/`** (Manifest V3, vanilla JS, no build step): scrapes the video URL and description from the DOM, but derives the **creator handle from the URL path** (`/@<handle>/video/<id>`), not the DOM — a live test found TikTok's markup for creator unreliable on single-video pages, breaking every real click until fixed. Posts to `http://localhost:5000/jobs`; badge feedback only (✓/✗/= for success/failure/already-queued), no persistent UI state. Chrome-functional; the manifest loads in Firefox but the extension doesn't work there yet (Firefox's `chrome.*` isn't promise-based, `host_permissions` aren't auto-granted) — deliberately deferred.
+**`extension/`** (Manifest V3, vanilla JS, no build step): scrapes the video URL and description from the DOM, but derives the **creator handle from the URL path** (`/@<handle>/video/<id>`), not the DOM — a live test found TikTok's markup for creator unreliable on single-video pages, breaking every real click until fixed. Clicking the toolbar icon opens a popup (`popup.html`/`popup.js`) with a "Queue this video" button (does the same scrape+POST as before, plus badge feedback ✓/✗/= for success/failure/already-queued) and a live list of recent jobs, polling `GET /jobs` every 1.5s. There's no separate background script anymore — Manifest V3 doesn't fire `chrome.action.onClicked` when the action has a `default_popup`, so all the logic that used to live in `background.js` now lives in `popup.js`. Chrome-functional; the manifest loads in Firefox but the extension doesn't work there yet (Firefox's `chrome.*` isn't promise-based, `host_permissions` aren't auto-granted) — deliberately deferred.
 
 **`.claude/skills/synthesize-recipes/SKILL.md`**: not code — plain-language instructions the acting model follows manually (`/synthesize-recipes` or asked to run it). Scans `pending/*.json`, cleans hashtags/filler/CTAs out of the description and transcript before synthesizing, writes an original (never verbatim) recipe to `<vault>/recipes/<slug>.md`, moves the job to `done/`. This is the actual "AI" step in the whole system — everything upstream is plain download/transcribe plumbing.
+
+## Job Status & Concurrency
+
+`backend/app/status.py` is a JSON-file-backed status registry (`backend/status/registry.json`, path configurable via `STATUS_DIR`), written atomically (temp file + rename) under a thread lock. `jobs.py` writes a status update at every pipeline stage (`queued` → `downloading` → `queued_for_transcription` → `transcribing` → `done`/`failed`), and every write regenerates a markdown table (`TikTok Recipe Log.md`) in the Obsidian vault — the permanent trace of every job, success or failure. `GET /jobs` serves the same registry to the extension popup.
+
+**Transcription concurrency is hardcoded to 1** (`threading.Semaphore(1)` in `jobs.py`) — only one video transcribes at a time, though downloads still run unlimited in parallel. Queuing several videos in a burst is expected to show most of them sitting in `⏸️ Waiting to transcribe` — that's normal, not a hang.
+
+The `synthesize-recipes` skill calls `python -m app.status mark_synthesized <video_id> <recipe_path>` (from `backend/`, inside its venv) after writing each recipe, so the vault table's Synthesized column links to it.
 
 ## Known operational requirements (found via live testing, not obvious from the code alone)
 

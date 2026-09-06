@@ -140,6 +140,24 @@ def test_write_log_table_swallows_oserror(monkeypatch, tmp_path):
     status._write_log_table({}, settings)  # must not raise
 
 
+def test_render_log_table_sanitizes_multiline_error():
+    registry = {
+        "4": {
+            "video_id": "4", "creator": "@chef", "source_url": "https://tiktok.com/@chef/video/4",
+            "stage": "failed", "created_at": "2026-09-06T12:00:00Z",
+            "error": "ffmpeg failed\nsome multi-line\nstderr | with a pipe too",
+            "synthesized": False,
+        },
+    }
+
+    table = status.render_log_table(registry)
+
+    assert "\n" not in table.split("| 2026-09-06 12:00")[1].split("\n")[0]
+    assert "\\|" in table or "with a pipe too" in table
+    lines = table.splitlines()
+    assert len(lines) == 3  # header, separator, one job row — no extra rows from embedded newlines
+
+
 def test_mark_synthesized_sets_fields(tmp_path):
     settings = _settings(tmp_path)
     status.update("1", settings, stage="done")

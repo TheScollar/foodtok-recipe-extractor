@@ -49,7 +49,9 @@ def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
         if stage == "done":
             status_cell = "✅ Done"
         elif stage == "failed":
-            status_cell = f"❌ Failed: {job.get('error', 'unknown error')}"
+            raw_error = str(job.get("error") or "unknown error")
+            safe_error = " ".join(raw_error.split()).replace("|", "\\|")[:200]
+            status_cell = f"❌ Failed: {safe_error}"
         elif stage == "transcribing":
             status_cell = "⏳ Transcribing"
         elif stage == "downloading":

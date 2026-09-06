@@ -30,7 +30,9 @@ Claude Code skill).
 3. Copy `.env.example` to `.env` and set `OBSIDIAN_VAULT_PATH` to your vault's
    path. `PENDING_DIR`/`DONE_DIR`/`TMP_DIR` default to folders relative to
    wherever you run the server from. `.env` is loaded automatically
-   (via `python-dotenv`) — no extra flag needed.
+   (via `python-dotenv`) — no extra flag needed. `STATUS_DIR` (default
+   `./status`) holds the job status registry the extension popup and vault
+   log table both read from.
 
 ## Run
 

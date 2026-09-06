@@ -1,5 +1,6 @@
 const JOBS_URL = "http://localhost:5000/jobs";
 const POLL_INTERVAL_MS = 1500;
+const BADGE_CLEAR_DELAY_MS = 3000;
 
 const STAGE_LABELS = {
   queued: "🕐 Queued",
@@ -9,6 +10,110 @@ const STAGE_LABELS = {
   done: "✅ Done",
   failed: "❌ Failed",
 };
+
+function scrapeTikTokPage() {
+  // Runs in the page context via chrome.scripting.executeScript.
+  // TikTok's markup uses these data-e2e attributes as of 2026; if scraping
+  // starts returning empty description, inspect the page (right click the
+  // caption -> Inspect) to find the current attribute names and update the
+  // selector below.
+  const url = location.href;
+  const descriptionEl = document.querySelector(
+    '[data-e2e="browse-video-desc"], [data-e2e="video-desc"]'
+  );
+  const description = descriptionEl ? descriptionEl.innerText.trim() : "";
+
+  // The creator handle is reliably encoded in the URL itself
+  // (https://www.tiktok.com/@<handle>/video/<id>) — more stable than
+  // TikTok's DOM markup, which is what actually broke here. Only fall
+  // back to DOM scraping if the URL doesn't match that shape.
+  const handleMatch = url.match(/\/@([^/?]+)/);
+  let creator = handleMatch ? `@${handleMatch[1]}` : "";
+  if (!creator) {
+    const creatorEl = document.querySelector(
+      '[data-e2e="browse-username"], [data-e2e="video-author-uniqueid"]'
+    );
+    creator = creatorEl ? creatorEl.innerText.trim() : "";
+  }
+
+  return { url, description, creator };
+}
+
+function isTikTokVideoUrl(url) {
+  if (!url) return false;
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return (hostname === "tiktok.com" || hostname.endsWith(".tiktok.com")) && url.includes("/video/");
+  } catch {
+    return false;
+  }
+}
+
+async function setBadge(text, color) {
+  await chrome.action.setBadgeText({ text });
+  await chrome.action.setBadgeBackgroundColor({ color });
+  setTimeout(() => chrome.action.setBadgeText({ text: "" }), BADGE_CLEAR_DELAY_MS);
+}
+
+async function queueCurrentTab() {
+  const statusEl = document.getElementById("queue-status");
+  const button = document.getElementById("queue-btn");
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+
+  if (!isTikTokVideoUrl(tab && tab.url)) {
+    statusEl.textContent = "Not a TikTok video page.";
+    await setBadge("✗", "#cc0000");
+    return;
+  }
+
+  button.disabled = true;
+  statusEl.textContent = "Queuing…";
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: scrapeTikTokPage,
+    });
+    if (!result || !result.url) {
+      throw new Error("scrape returned no url");
+    }
+    console.log("TikTok Recipe Extractor: scraped", result);
+
+    const response = await fetch(JOBS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(result),
+    });
+    if (response.status === 409) {
+      statusEl.textContent = "Already queued or processed.";
+      await setBadge("=", "#888888");
+      return;
+    }
+    if (!response.ok) {
+      const body = await response.text().catch(() => "<no body>");
+      throw new Error(`backend responded ${response.status}: ${body}`);
+    }
+
+    statusEl.textContent = "Queued!";
+    await setBadge("✓", "#2e7d32");
+    refresh();
+  } catch (err) {
+    console.error("TikTok Recipe Extractor:", err);
+    statusEl.textContent = "Failed to queue — is the backend running?";
+    await setBadge("✗", "#cc0000");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function initQueueButton() {
+  const button = document.getElementById("queue-btn");
+  const statusEl = document.getElementById("queue-status");
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!isTikTokVideoUrl(tab && tab.url)) {
+    button.disabled = true;
+    statusEl.textContent = "Open a TikTok video page to queue it.";
+  }
+}
 
 function formatElapsed(fromIso) {
   if (!fromIso) return "";
@@ -79,5 +184,7 @@ async function refresh() {
   }
 }
 
+document.getElementById("queue-btn").addEventListener("click", queueCurrentTab);
+initQueueButton();
 refresh();
 setInterval(refresh, POLL_INTERVAL_MS);

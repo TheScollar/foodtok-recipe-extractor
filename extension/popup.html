@@ -6,6 +6,9 @@
 <style>
   body { font-family: system-ui, sans-serif; width: 320px; margin: 0; padding: 8px; font-size: 13px; }
   h1 { font-size: 13px; margin: 0 0 8px; }
+  button { width: 100%; padding: 6px; margin-bottom: 4px; font-size: 13px; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  #queue-status { margin: 0 0 8px; min-height: 1.2em; color: #444; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { padding: 6px 0; border-bottom: 1px solid #ddd; }
   li:last-child { border-bottom: none; }
@@ -16,6 +19,8 @@
 </style>
 </head>
 <body>
+  <button id="queue-btn">Queue this video</button>
+  <p id="queue-status"></p>
   <h1>Recent Jobs</h1>
   <ul id="jobs"><li class="empty">Loading…</li></ul>
   <script src="popup.js"></script>

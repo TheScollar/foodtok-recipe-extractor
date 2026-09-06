@@ -74,7 +74,7 @@ class _FakeWhisperModel:
         self.device = device
         self.compute_type = compute_type
 
-    def transcribe(self, audio_path):
+    def transcribe(self, audio_path, **kwargs):
         segments = [_FakeSegment(" Preheat the oven. "), _FakeSegment(" Mix the batter. ")]
         return segments, {"language": "en"}
 
@@ -143,7 +143,7 @@ def test_transcribe_raises_when_transcription_fails(monkeypatch, tmp_path):
     audio_path.write_bytes(b"fake wav")
 
     class _FailingModel(_FakeWhisperModel):
-        def transcribe(self, audio_path):
+        def transcribe(self, audio_path, **kwargs):
             raise RuntimeError("corrupt audio")
 
     monkeypatch.setattr(transcriber, "WhisperModel", _FailingModel)

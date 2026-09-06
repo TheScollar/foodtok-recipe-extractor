@@ -4,18 +4,28 @@ const BADGE_CLEAR_DELAY_MS = 3000;
 function scrapeTikTokPage() {
   // Runs in the page context via chrome.scripting.executeScript.
   // TikTok's markup uses these data-e2e attributes as of 2026; if scraping
-  // starts returning empty description/creator, inspect the page (right
-  // click the caption -> Inspect) to find the current attribute names and
-  // update the selectors below.
+  // starts returning empty description, inspect the page (right click the
+  // caption -> Inspect) to find the current attribute names and update the
+  // selector below.
   const url = location.href;
   const descriptionEl = document.querySelector(
     '[data-e2e="browse-video-desc"], [data-e2e="video-desc"]'
   );
   const description = descriptionEl ? descriptionEl.innerText.trim() : "";
-  const creatorEl = document.querySelector(
-    '[data-e2e="browse-username"], [data-e2e="video-author-uniqueid"]'
-  );
-  const creator = creatorEl ? creatorEl.innerText.trim() : "";
+
+  // The creator handle is reliably encoded in the URL itself
+  // (https://www.tiktok.com/@<handle>/video/<id>) — more stable than
+  // TikTok's DOM markup, which is what actually broke here. Only fall
+  // back to DOM scraping if the URL doesn't match that shape.
+  const handleMatch = url.match(/\/@([^/?]+)/);
+  let creator = handleMatch ? `@${handleMatch[1]}` : "";
+  if (!creator) {
+    const creatorEl = document.querySelector(
+      '[data-e2e="browse-username"], [data-e2e="video-author-uniqueid"]'
+    );
+    creator = creatorEl ? creatorEl.innerText.trim() : "";
+  }
+
   return { url, description, creator };
 }
 
@@ -46,6 +56,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     if (!result || !result.url) {
       throw new Error("scrape returned no url");
     }
+    console.log("TikTok Recipe Extractor: scraped", result);
 
     const response = await fetch(BACKEND_URL, {
       method: "POST",
@@ -57,7 +68,8 @@ chrome.action.onClicked.addListener(async (tab) => {
       return;
     }
     if (!response.ok) {
-      throw new Error(`backend responded ${response.status}`);
+      const body = await response.text().catch(() => "<no body>");
+      throw new Error(`backend responded ${response.status}: ${body}`);
     }
 
     await setBadge("✓", "#2e7d32");

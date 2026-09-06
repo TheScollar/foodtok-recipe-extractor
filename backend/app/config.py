@@ -18,6 +18,7 @@ class Settings:
     done_dir: Path
     obsidian_vault_path: Path
     tmp_dir: Path
+    status_dir: Path
 
 
 def load_settings() -> Settings:
@@ -29,4 +30,5 @@ def load_settings() -> Settings:
         done_dir=Path(os.getenv("DONE_DIR", "./done")),
         obsidian_vault_path=Path(os.getenv("OBSIDIAN_VAULT_PATH", "./vault")),
         tmp_dir=Path(os.getenv("TMP_DIR", "./tmp")),
+        status_dir=Path(os.getenv("STATUS_DIR", "./status")),
     )

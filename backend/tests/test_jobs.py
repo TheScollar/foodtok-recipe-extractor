@@ -25,6 +25,7 @@ def _settings(tmp_path: Path) -> Settings:
         done_dir=tmp_path / "done",
         obsidian_vault_path=tmp_path / "vault",
         tmp_dir=tmp_path / "tmp",
+        status_dir=tmp_path / "status",
     )
 
 

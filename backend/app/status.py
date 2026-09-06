@@ -84,7 +84,7 @@ def update(video_id: str, settings: Settings, **fields: Any) -> dict[str, Any]:
         entry.update(fields)
         registry[video_id] = entry
         _write_registry(registry, settings)
-    _write_log_table(registry, settings)
+        _write_log_table(registry, settings)
     return entry
 
 

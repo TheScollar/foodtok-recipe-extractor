@@ -10,6 +10,7 @@ from .config import load_settings
 from .downloader import DownloadError
 from .jobs import JobAlreadyExists, JobRequest, check_new_job, process_job
 from .transcriber import TranscriptionError
+from . import status
 
 logger = logging.getLogger("tiktok_recipe_backend")
 
@@ -49,3 +50,8 @@ def create_job(payload: JobPayload, background_tasks: BackgroundTasks):
 
     background_tasks.add_task(run_job)
     return {"status": "queued", "video_id": video_id}
+
+
+@app.get("/jobs")
+def list_jobs():
+    return status.list_jobs(settings)

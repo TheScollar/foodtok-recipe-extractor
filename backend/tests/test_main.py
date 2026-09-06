@@ -99,3 +99,16 @@ def test_create_job_accepts_tiktok_subdomain_url(monkeypatch):
         json={"url": "https://vm.tiktok.com/ZMabcdef/", "description": "d", "creator": "@chef"},
     )
     assert response.status_code == 202
+
+
+def test_list_jobs_returns_status_registry_entries(monkeypatch):
+    fake_jobs = [
+        {"video_id": "2", "stage": "done", "created_at": "2026-09-06T10:05:00Z"},
+        {"video_id": "1", "stage": "queued", "created_at": "2026-09-06T10:00:00Z"},
+    ]
+    monkeypatch.setattr(main_module.status, "list_jobs", lambda settings: fake_jobs)
+
+    response = _client().get("/jobs")
+
+    assert response.status_code == 200
+    assert response.json() == fake_jobs

@@ -54,6 +54,8 @@ def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
             status_cell = "⏳ Transcribing"
         elif stage == "downloading":
             status_cell = "⬇️ Downloading"
+        elif stage == "queued_for_transcription":
+            status_cell = "⏸️ Waiting to transcribe"
         elif stage == "queued":
             status_cell = "🕐 Queued"
         else:

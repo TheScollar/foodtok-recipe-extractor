@@ -240,7 +240,7 @@ def test_process_job_updates_status_stages_in_order(monkeypatch, tmp_path):
 
     process_job("12345", request, settings)
 
-    assert stages == ["downloading", "queued", "transcribing", "done"]
+    assert stages == ["downloading", "queued_for_transcription", "transcribing", "done"]
 
 
 def test_process_job_marks_status_failed_on_download_error(monkeypatch, tmp_path):

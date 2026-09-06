@@ -74,7 +74,7 @@ def process_job(video_id: str, request: JobRequest, settings: Settings) -> Path:
                 creator=request.creator, description=request.description,
             )
             video_path = download_video(request.url, video_id, settings.tmp_dir)
-            status.update(video_id, settings, stage="queued")
+            status.update(video_id, settings, stage="queued_for_transcription")
             audio_path = extract_audio(video_path)
             with _transcription_semaphore:
                 status.update(video_id, settings, stage="transcribing")

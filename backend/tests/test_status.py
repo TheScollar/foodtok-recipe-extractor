@@ -107,6 +107,20 @@ def test_render_log_table_shows_done_failed_and_synthesized():
     assert "@baker" in table
 
 
+def test_render_log_table_shows_queued_for_transcription():
+    registry = {
+        "3": {
+            "video_id": "3", "creator": "@baker", "source_url": "https://tiktok.com/@baker/video/3",
+            "stage": "queued_for_transcription", "created_at": "2026-09-06T11:00:00Z",
+            "synthesized": False,
+        },
+    }
+
+    table = status.render_log_table(registry)
+
+    assert "⏸️ Waiting to transcribe" in table
+
+
 def test_update_writes_log_table_to_vault(tmp_path):
     settings = _settings(tmp_path)
 

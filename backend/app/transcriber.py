@@ -44,7 +44,7 @@ def _get_model(model_size: str, device: str, compute_type: str) -> WhisperModel:
 def transcribe(audio_path: Path, model_size: str, device: str, compute_type: str) -> str:
     model = _get_model(model_size, device, compute_type)
     try:
-        segments, _info = model.transcribe(str(audio_path), log_progress=True)
+        segments, _info = model.transcribe(str(audio_path))
         return " ".join(segment.text.strip() for segment in segments).strip()
     except TranscriptionError:
         raise

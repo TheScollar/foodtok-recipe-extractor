@@ -7,3 +7,6 @@ pending/
 done/
 tmp/
 vault/
+test-vault/
+backend/*.log
+backend/smoke_*.json

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import Settings
+from .config import Settings, load_settings
 
 _write_lock = threading.Lock()
 
@@ -91,3 +92,20 @@ def update(video_id: str, settings: Settings, **fields: Any) -> dict[str, Any]:
 def list_jobs(settings: Settings) -> list[dict[str, Any]]:
     registry = _read_registry(settings)
     return sorted(registry.values(), key=lambda job: job.get("created_at", ""), reverse=True)
+
+
+def mark_synthesized(video_id: str, recipe_path: str, settings: Settings) -> dict[str, Any]:
+    return update(video_id, settings, synthesized=True, recipe_path=recipe_path)
+
+
+def _main(argv: list[str]) -> int:
+    if len(argv) != 3 or argv[0] != "mark_synthesized":
+        print("usage: python -m app.status mark_synthesized <video_id> <recipe_path>", file=sys.stderr)
+        return 1
+    _, video_id, recipe_path = argv
+    mark_synthesized(video_id, recipe_path, load_settings())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main(sys.argv[1:]))

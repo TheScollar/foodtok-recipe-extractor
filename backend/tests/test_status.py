@@ -124,3 +124,29 @@ def test_write_log_table_swallows_oserror(monkeypatch, tmp_path):
     )
 
     status._write_log_table({}, settings)  # must not raise
+
+
+def test_mark_synthesized_sets_fields(tmp_path):
+    settings = _settings(tmp_path)
+    status.update("1", settings, stage="done")
+
+    entry = status.mark_synthesized("1", "recipes/pasta.md", settings)
+
+    assert entry["synthesized"] is True
+    assert entry["recipe_path"] == "recipes/pasta.md"
+
+
+def test_main_requires_mark_synthesized_command(capsys):
+    exit_code = status._main(["bogus"])
+    assert exit_code == 1
+    assert "usage" in capsys.readouterr().err
+
+
+def test_main_invokes_mark_synthesized(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(status, "load_settings", lambda: settings)
+
+    exit_code = status._main(["mark_synthesized", "1", "recipes/pasta.md"])
+
+    assert exit_code == 0
+    assert status._read_registry(settings)["1"]["recipe_path"] == "recipes/pasta.md"

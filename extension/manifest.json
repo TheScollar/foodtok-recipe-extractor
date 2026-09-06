@@ -9,5 +9,5 @@
     "service_worker": "background.js",
     "scripts": ["background.js"]
   },
-  "action": { "default_title": "Extract Recipe" }
+  "action": { "default_title": "Extract Recipe", "default_popup": "popup.html" }
 }

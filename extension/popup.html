@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TikTok Recipe Extractor</title>
+<style>
+  body { font-family: system-ui, sans-serif; width: 320px; margin: 0; padding: 8px; font-size: 13px; }
+  h1 { font-size: 13px; margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 6px 0; border-bottom: 1px solid #ddd; }
+  li:last-child { border-bottom: none; }
+  .creator { font-weight: 600; }
+  .desc { color: #666; display: block; }
+  .stage { display: block; margin-top: 2px; }
+  .empty { color: #888; }
+</style>
+</head>
+<body>
+  <h1>Recent Jobs</h1>
+  <ul id="jobs"><li class="empty">Loading…</li></ul>
+  <script src="popup.js"></script>
+</body>
+</html>

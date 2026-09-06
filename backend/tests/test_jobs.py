@@ -70,8 +70,9 @@ def test_write_pending_job_creates_expected_payload(tmp_path):
 def test_check_new_job_returns_video_id(monkeypatch, tmp_path):
     settings = _settings(tmp_path)
     monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "12345")
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/12345", description="d", creator="@chef")
 
-    assert check_new_job("https://www.tiktok.com/@chef/video/12345", settings) == "12345"
+    assert check_new_job(request, settings) == "12345"
 
 
 def test_check_new_job_raises_when_already_queued(monkeypatch, tmp_path):
@@ -79,9 +80,10 @@ def test_check_new_job_raises_when_already_queued(monkeypatch, tmp_path):
     settings.pending_dir.mkdir(parents=True)
     (settings.pending_dir / "12345.json").write_text("{}")
     monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "12345")
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/12345", description="d", creator="@chef")
 
     with pytest.raises(JobAlreadyExists):
-        check_new_job("https://www.tiktok.com/@chef/video/12345", settings)
+        check_new_job(request, settings)
 
 
 def test_process_job_downloads_transcribes_writes_and_cleans_up(monkeypatch, tmp_path):
@@ -157,9 +159,24 @@ def test_check_new_job_raises_when_in_flight(monkeypatch, tmp_path):
     settings = _settings(tmp_path)
     monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "55555")
     jobs_module._in_flight.add("55555")
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/55555", description="d", creator="@chef")
 
     with pytest.raises(JobAlreadyExists):
-        check_new_job("https://www.tiktok.com/@chef/video/55555", settings)
+        check_new_job(request, settings)
+
+
+def test_check_new_job_writes_queued_status(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "12345")
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/12345", description="pasta", creator="@chef")
+
+    check_new_job(request, settings)
+
+    jobs = jobs_module.status.list_jobs(settings)
+    assert jobs[0]["video_id"] == "12345"
+    assert jobs[0]["stage"] == "queued"
+    assert jobs[0]["creator"] == "@chef"
+    assert jobs[0]["description"] == "pasta"
 
 
 def test_process_job_clears_in_flight_after_success(monkeypatch, tmp_path):

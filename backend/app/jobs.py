@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import status
 from .config import Settings
 from .downloader import download_video, fetch_video_id
 from .transcriber import extract_audio, transcribe
@@ -46,11 +47,20 @@ def write_pending_job(video_id: str, request: JobRequest, transcript: str, setti
     return path
 
 
-def check_new_job(url: str, settings: Settings) -> str:
-    video_id = fetch_video_id(url)
+def check_new_job(request: JobRequest, settings: Settings) -> str:
+    video_id = fetch_video_id(request.url)
     if job_exists(video_id, settings) or video_id in _in_flight:
         raise JobAlreadyExists(video_id)
     _in_flight.add(video_id)
+    status.update(
+        video_id,
+        settings,
+        stage="queued",
+        source_url=request.url,
+        creator=request.creator,
+        description=request.description,
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
     return video_id
 
 

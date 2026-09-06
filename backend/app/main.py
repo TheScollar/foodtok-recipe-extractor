@@ -35,7 +35,7 @@ class JobPayload(BaseModel):
 def create_job(payload: JobPayload, background_tasks: BackgroundTasks):
     request = JobRequest(url=payload.url, description=payload.description, creator=payload.creator)
     try:
-        video_id = check_new_job(request.url, settings)
+        video_id = check_new_job(request, settings)
     except JobAlreadyExists as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except DownloadError as exc:

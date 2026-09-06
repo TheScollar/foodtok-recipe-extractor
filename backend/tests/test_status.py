@@ -51,20 +51,21 @@ def test_update_sets_stage_updated_at_when_stage_given(tmp_path):
     assert "stage_updated_at" in entry
 
 
-def test_update_survives_write_failure_without_corrupting_registry(monkeypatch, tmp_path):
+def test_update_survives_replace_failure_without_corrupting_registry(monkeypatch, tmp_path):
     settings = _settings(tmp_path)
-    status.update("12345", settings, stage="queued")
+    status.update("11111", settings, stage="queued")
 
-    def _boom(self, *args, **kwargs):
+    original = (settings.status_dir / "registry.json").read_text(encoding="utf-8")
+
+    def _fail_replace(self, target):
         raise OSError("disk full")
 
-    monkeypatch.setattr(status.Path, "write_text", _boom)
+    monkeypatch.setattr(Path, "replace", _fail_replace)
 
     with pytest.raises(OSError):
-        status.update("12345", settings, stage="downloading")
+        status.update("11111", settings, stage="downloading")
 
-    saved = json.loads((settings.status_dir / "registry.json").read_text())
-    assert saved["12345"]["stage"] == "queued"
+    assert (settings.status_dir / "registry.json").read_text(encoding="utf-8") == original
 
 
 def test_list_jobs_sorted_newest_first(tmp_path):

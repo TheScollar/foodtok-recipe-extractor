@@ -76,3 +76,51 @@ def test_list_jobs_sorted_newest_first(tmp_path):
     jobs = status.list_jobs(settings)
 
     assert [job["video_id"] for job in jobs] == ["2", "1"]
+
+
+def test_render_log_table_empty_registry():
+    table = status.render_log_table({})
+    lines = table.splitlines()
+    assert lines[0].startswith("| Date |")
+    assert len(lines) == 2
+
+
+def test_render_log_table_shows_done_failed_and_synthesized():
+    registry = {
+        "1": {
+            "video_id": "1", "creator": "@chef", "source_url": "https://tiktok.com/@chef/video/1",
+            "stage": "done", "created_at": "2026-09-06T10:00:00Z",
+            "synthesized": True, "recipe_path": "recipes/pasta.md",
+        },
+        "2": {
+            "video_id": "2", "creator": "@baker", "source_url": "https://tiktok.com/@baker/video/2",
+            "stage": "failed", "created_at": "2026-09-06T09:40:00Z", "error": "download error",
+            "synthesized": False,
+        },
+    }
+
+    table = status.render_log_table(registry)
+
+    assert "✅ Done" in table
+    assert "[Recipe](recipes/pasta.md)" in table
+    assert "❌ Failed: download error" in table
+    assert "@baker" in table
+
+
+def test_update_writes_log_table_to_vault(tmp_path):
+    settings = _settings(tmp_path)
+
+    status.update("1", settings, stage="queued", creator="@chef", source_url="https://tiktok.com/@chef/video/1")
+
+    table_path = settings.obsidian_vault_path / "TikTok Recipe Log.md"
+    assert table_path.exists()
+    assert "@chef" in table_path.read_text(encoding="utf-8")
+
+
+def test_write_log_table_swallows_oserror(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(
+        status, "render_log_table", lambda registry: (_ for _ in ()).throw(OSError("boom"))
+    )
+
+    status._write_log_table({}, settings)  # must not raise

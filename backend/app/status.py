@@ -33,6 +33,48 @@ def _write_registry(registry: dict[str, dict[str, Any]], settings: Settings) -> 
     tmp_file.replace(path)
 
 
+def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
+    lines = [
+        "| Date | Creator | Video | Status | Synthesized |",
+        "|------|---------|-------|--------|--------------|",
+    ]
+    jobs = sorted(registry.values(), key=lambda job: job.get("created_at", ""), reverse=True)
+    for job in jobs:
+        date = (job.get("created_at") or "")[:16].replace("T", " ")
+        creator = job.get("creator", "")
+        source_url = job.get("source_url", "")
+        video_cell = f"[link]({source_url})" if source_url else ""
+        stage = job.get("stage", "")
+        if stage == "done":
+            status_cell = "✅ Done"
+        elif stage == "failed":
+            status_cell = f"❌ Failed: {job.get('error', 'unknown error')}"
+        elif stage == "transcribing":
+            status_cell = "⏳ Transcribing"
+        elif stage == "downloading":
+            status_cell = "⬇️ Downloading"
+        elif stage == "queued":
+            status_cell = "🕐 Queued"
+        else:
+            status_cell = stage or "unknown"
+        if job.get("synthesized"):
+            recipe_path = job.get("recipe_path", "")
+            synth_cell = f"✅ [Recipe]({recipe_path})" if recipe_path else "✅"
+        else:
+            synth_cell = "—"
+        lines.append(f"| {date} | {creator} | {video_cell} | {status_cell} | {synth_cell} |")
+    return "\n".join(lines) + "\n"
+
+
+def _write_log_table(registry: dict[str, dict[str, Any]], settings: Settings) -> None:
+    try:
+        settings.obsidian_vault_path.mkdir(parents=True, exist_ok=True)
+        table_path = settings.obsidian_vault_path / "TikTok Recipe Log.md"
+        table_path.write_text(render_log_table(registry), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def update(video_id: str, settings: Settings, **fields: Any) -> dict[str, Any]:
     if "stage" in fields and "stage_updated_at" not in fields:
         fields = {**fields, "stage_updated_at": datetime.now(timezone.utc).isoformat()}
@@ -42,6 +84,7 @@ def update(video_id: str, settings: Settings, **fields: Any) -> dict[str, Any]:
         entry.update(fields)
         registry[video_id] = entry
         _write_registry(registry, settings)
+    _write_log_table(registry, settings)
     return entry
 
 

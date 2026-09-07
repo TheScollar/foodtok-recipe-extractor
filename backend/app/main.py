@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
+import threading
+import time
 from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -16,6 +19,8 @@ logger = logging.getLogger("tiktok_recipe_backend")
 
 app = FastAPI()
 settings = load_settings()
+
+_SHUTDOWN_DELAY_SECONDS = 0.3
 
 
 class JobPayload(BaseModel):
@@ -55,3 +60,16 @@ def create_job(payload: JobPayload, background_tasks: BackgroundTasks):
 @app.get("/jobs")
 def list_jobs():
     return status.list_jobs(settings)
+
+
+def _delayed_exit() -> None:
+    # Small delay so the HTTP response below reaches the client before the
+    # process dies mid-write.
+    time.sleep(_SHUTDOWN_DELAY_SECONDS)
+    os._exit(0)
+
+
+@app.post("/shutdown")
+def shutdown():
+    threading.Thread(target=_delayed_exit, daemon=True).start()
+    return {"status": "stopping"}

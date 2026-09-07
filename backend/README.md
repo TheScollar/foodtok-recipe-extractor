@@ -6,7 +6,10 @@ Claude Code skill).
 
 ## Setup
 
-1. Install [ffmpeg](https://ffmpeg.org/download.html) and make sure it's on your PATH.
+1. Install ffmpeg and make sure it's on your PATH.
+   - **Windows**: [download](https://ffmpeg.org/download.html) and add it to PATH.
+   - **macOS**: `brew install ffmpeg`.
+
    **If you just installed it, open a fresh terminal before continuing** —
    an already-open shell (and anything launched from it) won't see the
    updated PATH until it's restarted, even though the install itself
@@ -18,6 +21,7 @@ Claude Code skill).
    cd backend
    python -m venv .venv
    source .venv/Scripts/activate   # Windows Git Bash
+   # source .venv/bin/activate     # macOS
    pip install -r requirements.txt
    ```
 
@@ -27,19 +31,26 @@ Claude Code skill).
    response from webpage request") on essentially every real video. This
    was confirmed against live TikTok during testing, not a theoretical
    concern.
-3. Copy `.env.example` to `.env` and set `OBSIDIAN_VAULT_PATH` to your vault's
-   path. `PENDING_DIR`/`DONE_DIR`/`TMP_DIR` default to folders relative to
-   wherever you run the server from. `.env` is loaded automatically
-   (via `python-dotenv`) — no extra flag needed. `STATUS_DIR` (default
-   `./status`) holds the job status registry the extension popup and vault
-   log table both read from.
+3. On first run, `start-server.bat`/`start-server.sh` will prompt you for
+   your Obsidian vault's path and write `backend/.env` for you — no manual
+   editing needed. (Running the server manually instead? Copy `.env.example`
+   to `.env` and set `OBSIDIAN_VAULT_PATH` yourself.) `PENDING_DIR`/
+   `DONE_DIR`/`TMP_DIR` default to folders relative to wherever you run the
+   server from. `STATUS_DIR` (default `./status`) holds the job status
+   registry the extension popup and vault log table both read from.
 
 ## Run
 
-On Windows, double-click `start-server.bat` (or run it from a terminal) to
-activate the venv and start the server in one step; `stop-server.bat` stops
-whatever is listening on port 5000, even if you've lost track of which
-window it's running in.
+- **Windows**: double-click `start-server.bat` (or run it from a terminal)
+  to activate the venv and start the server in one step; `stop-server.bat`
+  stops whatever is listening on port 5000, even if you've lost track of
+  which window it's running in.
+- **macOS**: `./start-server.sh` / `./stop-server.sh` do the same.
+
+Either way, the popup's "Stop backend" button also works — it hits a local
+`/shutdown` endpoint that kills the process immediately, no confirmation.
+Any job mid-download or mid-transcription at that moment just dies where it
+stood, same as closing the window; its files stay on disk for inspection.
 
 Manually:
 ```bash
@@ -50,8 +61,9 @@ Always bind `127.0.0.1`, not `0.0.0.0` — there's no authentication, by
 design, on the assumption that only this machine can reach it.
 
 The server is not a persistent service — it only runs as long as the
-terminal/window is open. Closing it (or Ctrl+C) stops it; the extension
-will show "Failed to queue" until it's started again.
+terminal/window is open (or until stopped via the extension). Closing it
+(or Ctrl+C) stops it; the extension will show "Failed to queue" until it's
+started again.
 
 **First transcription will be slow**: `faster-whisper` downloads the
 `small` model (~460MB) from Hugging Face the first time it runs, with no

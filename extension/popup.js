@@ -1,4 +1,5 @@
 const JOBS_URL = "http://localhost:5000/jobs";
+const SHUTDOWN_URL = "http://localhost:5000/shutdown";
 const POLL_INTERVAL_MS = 1500;
 const BADGE_CLEAR_DELAY_MS = 3000;
 
@@ -105,6 +106,21 @@ async function queueCurrentTab() {
   }
 }
 
+async function stopBackend() {
+  const statusEl = document.getElementById("stop-status");
+  const button = document.getElementById("stop-btn");
+  button.disabled = true;
+  statusEl.textContent = "Stopping…";
+  try {
+    await fetch(SHUTDOWN_URL, { method: "POST" });
+  } catch (err) {
+    // The backend process dying mid-response (connection reset) is the
+    // expected outcome here, not a failure — no need to surface it.
+  }
+  statusEl.textContent = "Backend stopped.";
+  button.disabled = false;
+}
+
 async function initQueueButton() {
   const button = document.getElementById("queue-btn");
   const statusEl = document.getElementById("queue-status");
@@ -185,6 +201,7 @@ async function refresh() {
 }
 
 document.getElementById("queue-btn").addEventListener("click", queueCurrentTab);
+document.getElementById("stop-btn").addEventListener("click", stopBackend);
 initQueueButton();
 refresh();
 setInterval(refresh, POLL_INTERVAL_MS);

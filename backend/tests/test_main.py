@@ -112,3 +112,39 @@ def test_list_jobs_returns_status_registry_entries(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == fake_jobs
+
+
+class _ImmediateThread:
+    """Fake threading.Thread that runs target() synchronously on start(),
+    so tests don't race a real background thread."""
+
+    def __init__(self, target, daemon=False):
+        self.target = target
+        self.daemon = daemon
+
+    def start(self):
+        self.target()
+
+
+def test_shutdown_returns_stopping_and_triggers_delayed_exit(monkeypatch):
+    monkeypatch.setattr(main_module.threading, "Thread", _ImmediateThread)
+    calls = []
+    monkeypatch.setattr(main_module, "_delayed_exit", lambda: calls.append(True))
+
+    response = _client().post("/shutdown")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "stopping"}
+    assert calls == [True]
+
+
+def test_delayed_exit_sleeps_then_calls_os_exit(monkeypatch):
+    sleep_calls = []
+    monkeypatch.setattr(main_module.time, "sleep", lambda seconds: sleep_calls.append(seconds))
+    exit_calls = []
+    monkeypatch.setattr(main_module.os, "_exit", lambda code: exit_calls.append(code))
+
+    main_module._delayed_exit()
+
+    assert sleep_calls == [main_module._SHUTDOWN_DELAY_SECONDS]
+    assert exit_calls == [0]

@@ -19,6 +19,8 @@ if not exist ".venv\Scripts\activate.bat" (
 
 call .venv\Scripts\activate.bat
 
+python -m app.first_run_setup
+
 echo Starting TikTok Recipe Extractor backend on http://127.0.0.1:5000
 echo Press Ctrl+C to stop, or just close this window.
 echo.

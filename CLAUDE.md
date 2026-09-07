@@ -17,16 +17,19 @@ All backend commands run from `backend/`, inside its venv.
 cd backend
 python -m venv .venv
 source .venv/Scripts/activate   # Windows Git Bash
+# source .venv/bin/activate     # macOS
 pip install -r requirements.txt
 ```
 
-**If ffmpeg was just installed, open a fresh terminal first** — an already-open shell won't see the updated PATH until restarted, even though the install succeeded. This is a real, previously-hit failure mode, not a hypothetical.
+**If ffmpeg was just installed, open a fresh terminal first** — an already-open shell won't see the updated PATH until restarted, even though the install succeeded. This is a real, previously-hit failure mode, not a hypothetical. Windows: download from ffmpeg.org and add to PATH; macOS: `brew install ffmpeg`.
 
 Run the backend:
 ```bash
 uvicorn app.main:app --host 127.0.0.1 --port 5000
 ```
 Always `127.0.0.1`, never `0.0.0.0` — there's no auth, by design, on the assumption only this machine can reach it.
+
+`start-server.bat`/`start-server.sh` and `stop-server.bat`/`stop-server.sh` wrap the above (venv activation, `uvicorn` launch, killing whatever's listening on port 5000) for Windows and macOS respectively — same behavior, OS-appropriate mechanism (`netstat`+`taskkill` vs `lsof`+`kill`). On first run (no `backend/.env` yet), `start-server.*` also prompts for the Obsidian vault path and writes `.env` — see `app/first_run_setup.py`; existing `.env` files are left untouched.
 
 Run all tests:
 ```bash
@@ -63,11 +66,11 @@ config.py  →  downloader.py, transcriber.py  →  jobs.py  →  main.py
 - **`downloader.py`**: `fetch_video_id(url)` and `download_video(url, video_id, tmp_dir)`, both routed through a shared `_run_with_tiktok_retry` helper (up to 3 attempts with 2s delay for TikTok URLs on known transient bot-detection error text; 1 attempt otherwise). Raises `DownloadError`.
 - **`transcriber.py`**: `extract_audio(video_path)` (ffmpeg → mono WAV @ 16kHz, cached) and `transcribe(...)` (`faster-whisper`, model instances cached by `(model_size, device, compute_type)`). Raises `TranscriptionError`; both ffmpeg and Whisper failures are wrapped into it (not left as raw `OSError`/library exceptions) so `main.py`'s error handling actually catches them.
 - **`jobs.py`**: orchestrates the above into `process_job`. `check_new_job` validates a new submission isn't a duplicate two ways — existing `pending/<id>.json` or `done/<id>.json` file, **and** a module-level `_in_flight` set (a real race exists: `pending/<id>.json` isn't written until download+transcribe fully finish, which can take minutes, so file checks alone don't catch a second click mid-processing). Raises `JobAlreadyExists`.
-- **`main.py`**: the only HTTP surface, `POST /jobs`. Validates payload (non-empty fields, TikTok hostname via a pydantic field validator) synchronously, then backgrounds `process_job` and returns `202` immediately. `DownloadError`→`422`, `JobAlreadyExists`→`409`; background-task failures are logged, not returned (the response already went out).
+- **`main.py`**: the HTTP surface — `POST /jobs`, `GET /jobs`, and `POST /shutdown`. `POST /jobs` validates payload (non-empty fields, TikTok hostname via a pydantic field validator) synchronously, then backgrounds `process_job` and returns `202` immediately. `DownloadError`→`422`, `JobAlreadyExists`→`409`; background-task failures are logged, not returned (the response already went out). `POST /shutdown` returns `{"status": "stopping"}` immediately, then kills the process (`os._exit(0)`) from a short-delayed background thread so the response reaches the client first — no confirmation, no check for in-flight jobs; a job mid-download/transcription at that moment dies exactly as it would if you closed the terminal window.
 
 State is files only — `pending/`, `done/`, `tmp/<video_id>/` — no database, no job queue. Cleanup (deleting video/audio) happens only after full pipeline success; a failure at any stage leaves files on disk for inspection.
 
-**`extension/`** (Manifest V3, vanilla JS, no build step): scrapes the video URL and description from the DOM, but derives the **creator handle from the URL path** (`/@<handle>/video/<id>`), not the DOM — a live test found TikTok's markup for creator unreliable on single-video pages, breaking every real click until fixed. Clicking the toolbar icon opens a popup (`popup.html`/`popup.js`) with a "Queue this video" button (does the same scrape+POST as before, plus badge feedback ✓/✗/= for success/failure/already-queued) and a live list of recent jobs, polling `GET /jobs` every 1.5s. There's no separate background script anymore — Manifest V3 doesn't fire `chrome.action.onClicked` when the action has a `default_popup`, so all the logic that used to live in `background.js` now lives in `popup.js`. Chrome-functional; the manifest loads in Firefox but the extension doesn't work there yet (Firefox's `chrome.*` isn't promise-based, `host_permissions` aren't auto-granted) — deliberately deferred.
+**`extension/`** (Manifest V3, vanilla JS, no build step): scrapes the video URL and description from the DOM, but derives the **creator handle from the URL path** (`/@<handle>/video/<id>`), not the DOM — a live test found TikTok's markup for creator unreliable on single-video pages, breaking every real click until fixed. Clicking the toolbar icon opens a popup (`popup.html`/`popup.js`) with a "Queue this video" button (does the same scrape+POST as before, plus badge feedback ✓/✗/= for success/failure/already-queued), a "Stop backend" button (`POST /shutdown`, no confirmation — treats both success and a connection-reset error as "stopped", since the process dying mid-response is the expected outcome, not a failure), and a live list of recent jobs, polling `GET /jobs` every 1.5s. There's no separate background script anymore — Manifest V3 doesn't fire `chrome.action.onClicked` when the action has a `default_popup`, so all the logic that used to live in `background.js` now lives in `popup.js`. Chrome-functional; the manifest loads in Firefox but the extension doesn't work there yet (Firefox's `chrome.*` isn't promise-based, `host_permissions` aren't auto-granted) — deliberately deferred. The extension itself has no OS-specific code (pure DOM scraping + `fetch`), so it works unpacked on macOS Chrome exactly as on Windows — only the backend's launch scripts differ per OS (see Commands).
 
 **`.claude/skills/synthesize-recipes/SKILL.md`**: not code — plain-language instructions the acting model follows manually (`/synthesize-recipes` or asked to run it). Scans `pending/*.json`, cleans hashtags/filler/CTAs out of the description and transcript before synthesizing, writes an original (never verbatim) recipe to `<vault>/recipes/<slug>.md`, moves the job to `done/`. This is the actual "AI" step in the whole system — everything upstream is plain download/transcribe plumbing.
 

@@ -9,6 +9,8 @@
   button { width: 100%; padding: 6px; margin-bottom: 4px; font-size: 13px; cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.5; }
   #queue-status { margin: 0 0 8px; min-height: 1.2em; color: #444; }
+  #stop-btn { background: #fdecea; border: 1px solid #cc0000; color: #a30000; }
+  #stop-status { margin: 0 0 8px; min-height: 1.2em; color: #444; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { padding: 6px 0; border-bottom: 1px solid #ddd; }
   li:last-child { border-bottom: none; }
@@ -21,6 +23,8 @@
 <body>
   <button id="queue-btn">Queue this video</button>
   <p id="queue-status"></p>
+  <button id="stop-btn">Stop backend</button>
+  <p id="stop-status"></p>
   <h1>Recent Jobs</h1>
   <ul id="jobs"><li class="empty">Loading…</li></ul>
   <script src="popup.js"></script>

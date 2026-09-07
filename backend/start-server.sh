@@ -21,7 +21,7 @@ source .venv/bin/activate
 
 python -m app.first_run_setup
 
-echo "Starting TikTok Recipe Extractor backend on http://127.0.0.1:5000"
+echo "Starting FoodTok Recipe Extractor backend on http://127.0.0.1:5000"
 echo "Press Ctrl+C to stop, or run stop-server.sh from another terminal."
 echo
 

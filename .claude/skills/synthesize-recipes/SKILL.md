@@ -53,7 +53,7 @@ Process every queued job in `pending/` into a finished recipe markdown file in t
       Omit the `## Notes` section entirely if there's nothing genuinely useful to add beyond the ingredients/steps.
    e. Derive a filename slug from `name` (lowercase, spaces to hyphens, strip punctuation), and write the markdown to `<vault>/recipes/<slug>.md`. If a file with that slug already exists, append `-<video_id>` to disambiguate rather than overwriting.
    f. Move the job file from `pending/<video_id>.json` to `done/<video_id>.json`.
-   g. From `backend/`, inside its venv, run `python -m app.status mark_synthesized <video_id> recipes/<slug>.md` (use the exact relative path written in step e, relative to the vault root) — this marks the job synthesized in the status registry and refreshes the `TikTok Recipe Log.md` table in the vault with a link to the recipe.
+   g. From `backend/`, inside its venv, run `python -m app.status mark_synthesized <video_id> recipes/<slug>.md` (use the exact relative path written in step e, relative to the vault root) — this marks the job synthesized in the status registry and refreshes the `FoodTok Recipe Log.md` table in the vault with a link to the recipe.
 3. After processing every job, report a short summary: how many recipes were written, and which (if any) were skipped and why.
 
 ## Notes for this skill

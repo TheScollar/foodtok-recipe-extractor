@@ -77,7 +77,7 @@ async function queueCurrentTab() {
     if (!result || !result.url) {
       throw new Error("scrape returned no url");
     }
-    console.log("TikTok Recipe Extractor: scraped", result);
+    console.log("FoodTok Recipe Extractor: scraped", result);
 
     const response = await fetch(JOBS_URL, {
       method: "POST",
@@ -98,7 +98,7 @@ async function queueCurrentTab() {
     await setBadge("✓", "#2e7d32");
     refresh();
   } catch (err) {
-    console.error("TikTok Recipe Extractor:", err);
+    console.error("FoodTok Recipe Extractor:", err);
     statusEl.textContent = "Failed to queue — is the backend running?";
     await setBadge("✗", "#cc0000");
   } finally {

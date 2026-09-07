@@ -74,7 +74,7 @@ def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
 def _write_log_table(registry: dict[str, dict[str, Any]], settings: Settings) -> None:
     try:
         settings.obsidian_vault_path.mkdir(parents=True, exist_ok=True)
-        table_path = settings.obsidian_vault_path / "TikTok Recipe Log.md"
+        table_path = settings.obsidian_vault_path / "FoodTok Recipe Log.md"
         table_path.write_text(render_log_table(registry), encoding="utf-8")
     except OSError:
         pass

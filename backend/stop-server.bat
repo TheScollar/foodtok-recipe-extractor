@@ -1,5 +1,5 @@
 @echo off
-echo Stopping TikTok Recipe Extractor backend (port 5000)...
+echo Stopping FoodTok Recipe Extractor backend (port 5000)...
 
 rem Match on "listening" socket shape (local 127.0.0.1:5000, foreign 0.0.0.0:0)
 rem instead of the state word, since that word is localized (e.g. German

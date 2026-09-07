@@ -126,7 +126,7 @@ def test_update_writes_log_table_to_vault(tmp_path):
 
     status.update("1", settings, stage="queued", creator="@chef", source_url="https://tiktok.com/@chef/video/1")
 
-    table_path = settings.obsidian_vault_path / "TikTok Recipe Log.md"
+    table_path = settings.obsidian_vault_path / "FoodTok Recipe Log.md"
     assert table_path.exists()
     assert "@chef" in table_path.read_text(encoding="utf-8")
 

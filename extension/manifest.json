@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "TikTok Recipe Extractor",
+  "name": "FoodTok Recipe Extractor",
   "version": "0.1.0",
   "description": "Queue the TikTok video you're watching for local recipe extraction into Obsidian.",
   "permissions": ["activeTab", "scripting"],

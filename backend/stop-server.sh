@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # macOS equivalent of stop-server.bat.
-echo "Stopping TikTok Recipe Extractor backend (port 5000)..."
+echo "Stopping FoodTok Recipe Extractor backend (port 5000)..."
 
 PID=$(lsof -ti tcp:5000)
 

@@ -1,8 +1,11 @@
-# TikTok Recipe Extractor — Backend
+# FoodTok Recipe Extractor — Backend
 
 Local FastAPI service that downloads a TikTok video, transcribes it, and
 queues it for recipe synthesis (done separately by the `synthesize-recipes`
 Claude Code skill).
+
+See the [root README](../README.md) for project overview, credits, license,
+and the TikTok-affiliation disclaimer.
 
 ## Setup
 

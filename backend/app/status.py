@@ -34,6 +34,21 @@ def _write_registry(registry: dict[str, dict[str, Any]], settings: Settings) -> 
     tmp_file.replace(path)
 
 
+def _escape_md_cell(text: Any) -> str:
+    """Collapse embedded newlines and escape pipes so untrusted text can't
+    break out of its table cell or inject extra rows/columns."""
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
+def _md_link_dest(dest: Any) -> str:
+    """Wrap a link destination in angle brackets when it contains characters
+    (parens, whitespace) that would otherwise break `[text](dest)` syntax."""
+    dest = str(dest)
+    if any(ch in dest for ch in " \t\n()<>"):
+        return f"<{dest}>"
+    return dest
+
+
 def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
     lines = [
         "| Date | Creator | Video | Status | Synthesized |",
@@ -42,15 +57,15 @@ def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
     jobs = sorted(registry.values(), key=lambda job: job.get("created_at", ""), reverse=True)
     for job in jobs:
         date = (job.get("created_at") or "")[:16].replace("T", " ")
-        creator = job.get("creator", "")
+        creator = _escape_md_cell(job.get("creator", ""))
         source_url = job.get("source_url", "")
-        video_cell = f"[link]({source_url})" if source_url else ""
+        video_cell = f"[link]({_md_link_dest(source_url)})" if source_url else ""
         stage = job.get("stage", "")
         if stage == "done":
             status_cell = "✅ Done"
         elif stage == "failed":
-            raw_error = str(job.get("error") or "unknown error")
-            safe_error = " ".join(raw_error.split()).replace("|", "\\|")[:200]
+            raw_error = job.get("error") or "unknown error"
+            safe_error = _escape_md_cell(raw_error)[:200]
             status_cell = f"❌ Failed: {safe_error}"
         elif stage == "transcribing":
             status_cell = "⏳ Transcribing"
@@ -64,7 +79,7 @@ def render_log_table(registry: dict[str, dict[str, Any]]) -> str:
             status_cell = stage or "unknown"
         if job.get("synthesized"):
             recipe_path = job.get("recipe_path", "")
-            synth_cell = f"✅ [Recipe]({recipe_path})" if recipe_path else "✅"
+            synth_cell = f"✅ [Recipe]({_md_link_dest(recipe_path)})" if recipe_path else "✅"
         else:
             synth_cell = "—"
         lines.append(f"| {date} | {creator} | {video_cell} | {status_cell} | {synth_cell} |")
@@ -98,7 +113,20 @@ def list_jobs(settings: Settings) -> list[dict[str, Any]]:
     return sorted(registry.values(), key=lambda job: job.get("created_at", ""), reverse=True)
 
 
+def _validate_recipe_path(recipe_path: str, settings: Settings) -> None:
+    """Confine recipe_path to <vault>/recipes/ — it's written by the
+    synthesize-recipes skill and rendered as a Markdown link, so an absolute
+    path or a `..` escape must never reach the filesystem or the vault log."""
+    if Path(recipe_path).is_absolute():
+        raise ValueError(f"recipe_path must be relative to the vault: {recipe_path}")
+    recipes_root = (settings.obsidian_vault_path / "recipes").resolve()
+    candidate = (settings.obsidian_vault_path / recipe_path).resolve()
+    if candidate != recipes_root and recipes_root not in candidate.parents:
+        raise ValueError(f"recipe_path must be inside {recipes_root}: {recipe_path}")
+
+
 def mark_synthesized(video_id: str, recipe_path: str, settings: Settings) -> dict[str, Any]:
+    _validate_recipe_path(recipe_path, settings)
     return update(video_id, settings, synthesized=True, recipe_path=recipe_path)
 
 

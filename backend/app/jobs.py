@@ -12,6 +12,7 @@ from .downloader import DownloadError, download_video, fetch_video_id
 from .transcriber import TranscriptionError, extract_audio, transcribe
 
 _in_flight: set[str] = set()
+_in_flight_lock = threading.Lock()
 _transcription_semaphore = threading.Semaphore(1)
 
 
@@ -51,9 +52,10 @@ def write_pending_job(video_id: str, request: JobRequest, transcript: str, setti
 
 def check_new_job(request: JobRequest, settings: Settings) -> str:
     video_id = fetch_video_id(request.url)
-    if job_exists(video_id, settings) or video_id in _in_flight:
-        raise JobAlreadyExists(video_id)
-    _in_flight.add(video_id)
+    with _in_flight_lock:
+        if job_exists(video_id, settings) or video_id in _in_flight:
+            raise JobAlreadyExists(video_id)
+        _in_flight.add(video_id)
     status.update(
         video_id,
         settings,

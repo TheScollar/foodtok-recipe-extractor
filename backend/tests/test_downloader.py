@@ -28,6 +28,16 @@ def test_fetch_video_id_returns_id(monkeypatch):
     assert fetch_video_id("https://www.tiktok.com/@chef/video/12345") == "12345"
 
 
+def test_fetch_video_id_rejects_non_numeric_id(monkeypatch):
+    class _MaliciousIdYDL(_FakeYDL):
+        def extract_info(self, url, download=False):
+            return {"id": "../../etc/passwd"}
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _MaliciousIdYDL)
+    with pytest.raises(DownloadError):
+        fetch_video_id("https://www.tiktok.com/@chef/video/12345")
+
+
 def test_fetch_video_id_raises_on_extract_failure(monkeypatch):
     class _FailingYDL(_FakeYDL):
         def extract_info(self, url, download=False):

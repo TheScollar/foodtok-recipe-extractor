@@ -64,6 +64,21 @@ def test_create_job_rejects_empty_fields():
     assert response.status_code == 422
 
 
+def test_create_job_rejects_oversized_description(monkeypatch):
+    monkeypatch.setattr(main_module, "check_new_job", lambda url, settings: "12345")
+    monkeypatch.setattr(main_module, "process_job", lambda video_id, request, settings: None)
+
+    response = _client().post(
+        "/jobs",
+        json={
+            "url": "https://www.tiktok.com/@chef/video/12345",
+            "description": "x" * 20_000,
+            "creator": "@chef",
+        },
+    )
+    assert response.status_code == 422
+
+
 def test_create_job_logs_background_failure_without_failing_request(monkeypatch, caplog):
     monkeypatch.setattr(main_module, "check_new_job", lambda url, settings: "12345")
 
@@ -80,6 +95,31 @@ def test_create_job_logs_background_failure_without_failing_request(monkeypatch,
 
     assert response.status_code == 202
     assert "job 12345 failed" in caplog.text
+
+
+def test_create_job_marks_status_failed_on_unexpected_background_error(monkeypatch, caplog):
+    monkeypatch.setattr(main_module, "check_new_job", lambda url, settings: "12345")
+
+    def _raise(video_id, request, settings):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(main_module, "process_job", _raise)
+    calls = []
+    monkeypatch.setattr(
+        main_module.status,
+        "update",
+        lambda video_id, settings, **fields: calls.append((video_id, fields)),
+    )
+
+    with caplog.at_level("ERROR"):
+        response = _client().post(
+            "/jobs",
+            json={"url": "https://www.tiktok.com/@chef/video/12345", "description": "d", "creator": "@chef"},
+        )
+
+    assert response.status_code == 202
+    assert "job 12345 failed" in caplog.text
+    assert calls == [("12345", {"stage": "failed", "error": "disk full"})]
 
 
 def test_create_job_rejects_non_tiktok_url():
@@ -126,12 +166,41 @@ class _ImmediateThread:
         self.target()
 
 
-def test_shutdown_returns_stopping_and_triggers_delayed_exit(monkeypatch):
+def test_shutdown_token_endpoint_returns_current_token():
+    response = _client().get("/shutdown-token")
+
+    assert response.status_code == 200
+    assert response.json() == {"token": main_module._SHUTDOWN_TOKEN}
+
+
+def test_shutdown_rejects_missing_token(monkeypatch):
     monkeypatch.setattr(main_module.threading, "Thread", _ImmediateThread)
     calls = []
     monkeypatch.setattr(main_module, "_delayed_exit", lambda: calls.append(True))
 
     response = _client().post("/shutdown")
+
+    assert response.status_code == 403
+    assert calls == []
+
+
+def test_shutdown_rejects_wrong_token(monkeypatch):
+    monkeypatch.setattr(main_module.threading, "Thread", _ImmediateThread)
+    calls = []
+    monkeypatch.setattr(main_module, "_delayed_exit", lambda: calls.append(True))
+
+    response = _client().post("/shutdown", headers={"X-Shutdown-Token": "wrong"})
+
+    assert response.status_code == 403
+    assert calls == []
+
+
+def test_shutdown_returns_stopping_and_triggers_delayed_exit(monkeypatch):
+    monkeypatch.setattr(main_module.threading, "Thread", _ImmediateThread)
+    calls = []
+    monkeypatch.setattr(main_module, "_delayed_exit", lambda: calls.append(True))
+
+    response = _client().post("/shutdown", headers={"X-Shutdown-Token": main_module._SHUTDOWN_TOKEN})
 
     assert response.status_code == 200
     assert response.json() == {"status": "stopping"}

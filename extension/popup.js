@@ -1,5 +1,6 @@
 const JOBS_URL = "http://localhost:5000/jobs";
 const SHUTDOWN_URL = "http://localhost:5000/shutdown";
+const SHUTDOWN_TOKEN_URL = "http://localhost:5000/shutdown-token";
 const POLL_INTERVAL_MS = 1500;
 const BADGE_CLEAR_DELAY_MS = 3000;
 
@@ -112,7 +113,12 @@ async function stopBackend() {
   button.disabled = true;
   statusEl.textContent = "Stopping…";
   try {
-    await fetch(SHUTDOWN_URL, { method: "POST" });
+    const tokenResponse = await fetch(SHUTDOWN_TOKEN_URL);
+    const { token } = await tokenResponse.json();
+    await fetch(SHUTDOWN_URL, {
+      method: "POST",
+      headers: { "X-Shutdown-Token": token },
+    });
   } catch (err) {
     // The backend process dying mid-response (connection reset) is the
     // expected outcome here, not a failure — no need to surface it.

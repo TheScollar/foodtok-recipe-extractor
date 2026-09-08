@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -9,6 +10,12 @@ import yt_dlp
 
 class DownloadError(Exception):
     """Raised when a video's metadata or content cannot be downloaded."""
+
+
+# TikTok video IDs are numeric. video_id is used to build filesystem paths
+# (tmp_dir/<id>, pending/<id>.json, ...), so a malformed value from yt-dlp
+# (or a local caller of the API) must never be allowed to reach a path join.
+_VIDEO_ID_RE = re.compile(r"^[0-9]+$")
 
 
 _RETRYABLE_ERROR_SNIPPETS = (
@@ -51,8 +58,8 @@ def fetch_video_id(url: str) -> str:
     opts = {"quiet": True, "no_warnings": True, "skip_download": True}
     info = _run_with_tiktok_retry(url, opts, lambda ydl: ydl.extract_info(url, download=False))
     video_id = info.get("id") if info else None
-    if not video_id:
-        raise DownloadError(f"no video id found for {url}")
+    if not video_id or not _VIDEO_ID_RE.match(video_id):
+        raise DownloadError(f"no valid video id found for {url}")
     return video_id
 
 

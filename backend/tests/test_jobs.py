@@ -167,6 +167,45 @@ def test_check_new_job_raises_when_in_flight(monkeypatch, tmp_path):
         check_new_job(request, settings)
 
 
+def test_check_new_job_serializes_concurrent_check_and_reserve(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "99999")
+    request = JobRequest(url="https://www.tiktok.com/@chef/video/99999", description="d", creator="@chef")
+
+    active = {"count": 0, "overlap": False}
+    active_lock = threading.Lock()
+
+    def _slow_job_exists(video_id, settings):
+        with active_lock:
+            active["count"] += 1
+            if active["count"] > 1:
+                active["overlap"] = True
+        time.sleep(0.05)
+        with active_lock:
+            active["count"] -= 1
+        return False
+
+    monkeypatch.setattr(jobs_module, "job_exists", _slow_job_exists)
+
+    results = []
+
+    def _run():
+        try:
+            check_new_job(request, settings)
+            results.append("ok")
+        except JobAlreadyExists:
+            results.append("dup")
+
+    threads = [threading.Thread(target=_run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=2)
+
+    assert active["overlap"] is False
+    assert sorted(results) == ["dup", "ok"]
+
+
 def test_check_new_job_writes_queued_status(monkeypatch, tmp_path):
     settings = _settings(tmp_path)
     monkeypatch.setattr(jobs_module, "fetch_video_id", lambda url: "12345")

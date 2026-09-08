@@ -158,6 +158,51 @@ def test_render_log_table_sanitizes_multiline_error():
     assert len(lines) == 3  # header, separator, one job row — no extra rows from embedded newlines
 
 
+def test_render_log_table_escapes_pipe_in_creator_field():
+    registry = {
+        "1": {
+            "video_id": "1", "creator": "@chef | evil", "source_url": "https://tiktok.com/@chef/video/1",
+            "stage": "queued", "created_at": "2026-09-06T10:00:00Z", "synthesized": False,
+        },
+    }
+
+    table = status.render_log_table(registry)
+    lines = table.splitlines()
+
+    assert len(lines) == 3  # header, separator, one job row — a raw "|" would split into extra cells
+    assert "@chef \\| evil" in table
+
+
+def test_render_log_table_wraps_url_with_parens_in_angle_brackets():
+    registry = {
+        "1": {
+            "video_id": "1", "creator": "@chef",
+            "source_url": "https://tiktok.com/@chef/video/1?x=(evil)",
+            "stage": "queued", "created_at": "2026-09-06T10:00:00Z", "synthesized": False,
+        },
+    }
+
+    table = status.render_log_table(registry)
+
+    assert "[link](<https://tiktok.com/@chef/video/1?x=(evil)>)" in table
+
+
+def test_mark_synthesized_rejects_absolute_recipe_path(tmp_path):
+    settings = _settings(tmp_path)
+    status.update("1", settings, stage="done")
+
+    with pytest.raises(ValueError):
+        status.mark_synthesized("1", "/etc/passwd", settings)
+
+
+def test_mark_synthesized_rejects_recipe_path_escaping_recipes_dir(tmp_path):
+    settings = _settings(tmp_path)
+    status.update("1", settings, stage="done")
+
+    with pytest.raises(ValueError):
+        status.mark_synthesized("1", "../outside.md", settings)
+
+
 def test_mark_synthesized_sets_fields(tmp_path):
     settings = _settings(tmp_path)
     status.update("1", settings, stage="done")

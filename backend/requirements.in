@@ -6,4 +6,4 @@ python-dotenv==1.2.3
 yt-dlp[curl-cffi]==2026.8.19
 faster-whisper==1.0.3
 requests==2.34.2
-pytest==9.0.3
+pytest==9.1.1
